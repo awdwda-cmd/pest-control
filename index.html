@@ -1254,10 +1254,10 @@ class FirstPersonCamera {
 // First-person R6 block arms holding the current gun's model. They live in their own scene, drawn after the
 // world with the depth cleared, so they never sink into a wall you are hugging.
 const WAND_TIME = 1.1;
-// Each gun's model, its longest side in hold units, where its centre sits, how far it is turned out to show its
-// side (straightened while aiming), and how high its muzzle is (0 = centre, 0.5 = top).
+// Each gun's model, its longest side in hold units, how much wider than the model it is drawn, where its centre
+// sits, how far it is turned out to show its side (straightened while aiming), and how high its muzzle is (0.5 = top).
 const GUN_VIEW = {
-  nail: { model: 'nailgun', len: 0.55, at: [-0.13, 0.13, 0.19], turn: -0.7, tipY: 0.38 },
+  nail: { model: 'nailgun', len: 0.48, wide: 1.8, at: [-0.1, 0.08, -0.05], turn: 0, tipY: 0.38 },
   scatter: { model: 'shotgun', len: 1.45, at: [-0.19, 0.19, 0.03], turn: -0.45, tipY: 0.3 },
   mini: { model: 'minigun', len: 1.37, at: [-0.06, 0.05, -0.16], turn: 0, tipY: 0.05 },
 };
@@ -1275,7 +1275,7 @@ class Viewmodel {
     for (const [id, v] of Object.entries(GUN_VIEW)) {
       const b = new THREE.Box3().setFromObject(guns[v.model]);
       const g = guns[v.model].clone();
-      g.scale.setScalar(v.len); g.position.set(...v.at); g.visible = false;
+      g.scale.set(v.len * (v.wide || 1), v.len, v.len); g.position.set(...v.at); g.visible = false;
       this.hold.add(g);
       // The muzzle, in the gun's own space, so it turns with the gun.
       const tip = new THREE.Object3D(); tip.position.set(0, (b.max.y - b.min.y) * v.tipY, b.min.z - 0.02); g.add(tip);

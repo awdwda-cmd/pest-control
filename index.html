@@ -221,13 +221,30 @@ body.touch #ammoNote { font-size: 11px; min-height: 0; }
 
 #break { position: absolute; top: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 16px; border-radius: 10px; background: rgba(0, 0, 0, 0.62); font-weight: 800; font-size: 15px; white-space: nowrap; }
 #break b { color: var(--gold); }
-#pops { position: absolute; inset: 0; overflow: hidden; }
-.pop { position: absolute; left: 0; top: 0; opacity: 0; font-weight: 900; font-size: 17px; color: #7dff6a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; will-change: transform; }
+#tally { height: 20px; font-weight: 900; font-size: 16px; color: #7dff6a; text-shadow: 0 0 3px #000, 0 1px 0 #000; opacity: 0; transform-origin: right center; }
+#shopReady { display: inline-block; margin-top: 2px; padding: 2px 8px; border-radius: 6px; background: var(--gold); color: #1a1a1a; font-weight: 800; font-size: 12px; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.08); } }
+.shopbtn.ready { box-shadow: 0 0 0 2px var(--gold), 0 0 12px var(--gold); animation: pulse 1s ease-in-out infinite; }
+#streak { margin-top: 6px; display: none; text-shadow: 0 1px 2px #000; }
+#streak.show { display: block; }
+#streak .row { display: flex; justify-content: flex-end; align-items: baseline; gap: 6px; font-weight: 800; font-size: 12px; }
+#streak b { font-size: 24px; font-weight: 900; color: #ffb43a; }
+#streak.up b { animation: tierUp 0.45s ease-out; }
+@keyframes tierUp { 0% { transform: scale(1.9); color: #fff; } 100% { transform: scale(1); } }
+#streak .drain { height: 4px; margin-top: 2px; border-radius: 2px; background: rgba(0, 0, 0, 0.5); overflow: hidden; }
+#streak .drain i { display: block; height: 100%; width: 0; margin-left: auto; background: #ffb43a; }
+#streak .fz { font-weight: 900; font-size: 14px; color: #ffd84a; }
+#goldTag { position: absolute; top: 150px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 10px; background: rgba(60, 44, 0, 0.75); border: 1px solid #ffd84a; font-weight: 700; font-size: 13px; white-space: nowrap; }
+#goldTag b { color: #ffd84a; }
+#goldArrow { display: inline-block; font-style: normal; color: #ffd84a; font-size: 16px; }
+.rec { font-style: normal; color: #ffd84a; font-weight: 900; }
 #btnAuto { position: absolute; top: 40px; left: 12px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.55); color: var(--muted); font-weight: 800; font-size: 12px; }
 #btnAuto.on { color: #0b0d10; background: #7dff6a; border-color: #7dff6a; }
 body.touch #btnAuto { top: calc(var(--st) + 52px); left: calc(var(--sl) + 10px); }
 #btnSkip { pointer-events: auto; border: 0; border-radius: 8px; padding: 7px 14px; background: var(--accent); font-weight: 800; font-size: 14px; }
 body.touch #break { top: calc(var(--st) + 92px); font-size: 13px; }
+body.touch #goldTag { top: calc(var(--st) + 128px); font-size: 12px; }
+body.touch #streak b { font-size: 20px; }
 body.touch #btnSkip { padding: 9px 16px; }
 </style>
 <script type="importmap">
@@ -247,11 +264,14 @@ body.touch #btnSkip { padding: 9px 16px; }
     <div id="pname">Exterminator</div>
     <div id="hpbar"><div id="hpfill"></div></div>
     <div id="money"></div>
+    <div id="tally"></div>
+    <div id="shopReady" class="hidden">Upgrade ready · <span class="desk">B</span><span class="mob">tap $</span></div>
+    <div id="streak"></div>
   </div>
+  <div id="goldTag" class="hidden"><i id="goldArrow">▲</i><span><b>GOLDEN RAT</b> <span id="goldDist"></span></span></div>
   <button id="btnPause" class="iconbtn" aria-label="Pause">II</button>
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop">$</button>
   <div id="ammo"><b id="ammoN"></b><span id="ammoM"></span><div id="ammoNote"></div></div>
-  <div id="pops"></div>
   <div id="toast"></div>
   <button id="btnAuto" class="hidden">AUTO ROUNDS<span class="desk"> (T)</span></button>
   <div id="break" class="hidden"><span>Break · next round in <b id="breakT">30</b>s</span><button id="btnSkip">Skip<span class="desk"> (N)</span></button></div>
@@ -343,6 +363,12 @@ const RAT = {
   aggroRange: 22, noiseRange: 30,
   sepChecks: 8, sepDist: 0.85,
 };
+
+// Kill streak: kills under `gap` seconds apart keep it alive; each count in `tiers` adds 1 to the cash per kill.
+const COMBO = { gap: 1.6, tiers: [15, 40, 80, 150] };
+// The golden rat: turns up every `every` seconds, runs from you for `life` seconds, and pays `pay` (times the streak
+// multiplier) plus `frenzy` seconds of double fire rate with no reloading.
+const GOLD = { every: [35, 60], life: 22, speedMul: 1.5, pay: 50, frenzy: 8 };
 
 // Every gun fires nails from a magazine. upMul scales its upgrade prices; multiStep is nails added per Multi Shot level.
 const GUNS = [
@@ -1349,8 +1375,10 @@ class Rats {
     this.speed = F(); this.phase = F(); this.cr = F(); this.cg = F(); this.cb = F();
     // Wave slot (across, along, height) and fire: seconds left burning, how many more rats it may light.
     this.wu = F(); this.wv = F(); this.wh = F(); this.burn = F(); this.gen = F();
+    // Golden rats run from you until `life` runs out, then escape.
+    this.life = F(); this.gold = new Uint8Array(N); this.golds = []; this.escaped = 0;
     this.state = new Uint8Array(N); this.dead = new Uint8Array(N); this.cell = new Int32Array(N);
-    this.floats = [this.x, this.y, this.z, this.vx, this.vz, this.yaw, this.hp, this.timer, this.ax, this.az, this.size, this.speed, this.phase, this.cr, this.cg, this.cb, this.wu, this.wv, this.wh, this.burn, this.gen];
+    this.floats = [this.x, this.y, this.z, this.vx, this.vz, this.yaw, this.hp, this.timer, this.ax, this.az, this.size, this.speed, this.phase, this.cr, this.cg, this.cb, this.wu, this.wv, this.wh, this.burn, this.gen, this.life];
     this.cellCount = null; this.cellStart = null; this.items = new Int32Array(N); this.alarm = null;
     this.noises = [];
     this.biters = 0;
@@ -1385,7 +1413,7 @@ class Rats {
     this.hp[i] = RAT.hp; this.timer[i] = 0; this.ax[i] = ax; this.az[i] = az;
     this.size[i] = 0.85 + R() * 0.4; this.speed[i] = RAT.speed + (R() - 0.5) * 2 * RAT.speedVar;
     this.phase[i] = R() * 6.28; this.state[i] = state; this.dead[i] = 0;
-    this.wu[i] = 0; this.wv[i] = 0; this.wh[i] = 0; this.burn[i] = 0; this.gen[i] = 0;
+    this.wu[i] = 0; this.wv[i] = 0; this.wh[i] = 0; this.burn[i] = 0; this.gen[i] = 0; this.gold[i] = 0;
     const c = COATS[Math.floor(R() * COATS.length)], v = 0.9 + R() * 0.2;
     this.cr[i] = c[0] * v; this.cg[i] = c[1] * v; this.cb[i] = c[2] * v;
     return i;
@@ -1394,7 +1422,7 @@ class Rats {
   kill(i) {
     if (this.dead[i]) return;
     this.dead[i] = 1;
-    if (this.onKill) this.onKill(this.x[i], this.y[i], this.z[i], this.yaw[i], this.size[i]);
+    if (this.onKill) this.onKill(this.x[i], this.y[i], this.z[i], this.yaw[i], this.size[i], this.gold[i]);
   }
 
   noise(x, z, r) { this.noises.push(x, z, r); }
@@ -1422,7 +1450,7 @@ class Rats {
         const last = --this.n;
         if (i !== last) {
           for (const a of this.floats) a[i] = a[last];
-          this.state[i] = this.state[last]; this.dead[i] = this.dead[last];
+          this.state[i] = this.state[last]; this.dead[i] = this.dead[last]; this.gold[i] = this.gold[last];
         }
       } else i++;
     }
@@ -1481,7 +1509,7 @@ class Rats {
     for (let i = 0; i < n; i++) if (this.state[i] !== IDLE) this.alarm[this.cell[i]] = 1;
     const noises = this.noises, clouds = this.clouds, wave = this.wave;
     let biters = 0, waveCount = 0, huntCount = 0;
-    this.crashes.length = 0;
+    this.crashes.length = 0; this.golds.length = 0;
 
     for (let i = 0; i < n; i++) {
       let x = this.x[i], z = this.z[i], y = this.y[i];
@@ -1489,6 +1517,10 @@ class Rats {
       const ci = c % gw, cj = (c / gw) | 0;
       const dpx = px - x, dpz = pz - z, d2p = dpx * dpx + dpz * dpz;
       let st = this.state[i];
+      if (this.gold[i]) {
+        if ((this.life[i] -= dt) <= 0) { this.dead[i] = 1; this.escaped++; continue; }
+        st = FLEE; this.timer[i] = 1; this.golds.push(i);
+      }
 
       if (st === IDLE) {
         // Walking distance, not straight-line, so walls hide you.
@@ -1665,6 +1697,7 @@ class Rats {
       m[o + 12] = this.x[i]; m[o + 13] = this.y[i]; m[o + 14] = this.z[i]; m[o + 15] = 1;
       const q = i * 3;
       const hot = this.burn[i] > 0, flick = 0.7 + 0.3 * Math.sin(this.phase[i] * 9);
+      if (this.gold[i]) { const g = 1.6 + 0.4 * Math.sin(this.time * 9); col[q] = g * 1.25; col[q + 1] = g; col[q + 2] = 0.25; continue; }
       col[q] = hot ? 1.6 * flick : this.cr[i]; col[q + 1] = hot ? 0.45 * flick : this.cg[i]; col[q + 2] = hot ? 0.05 : this.cb[i];
     }
     this.mesh.count = n;
@@ -1814,10 +1847,10 @@ class FX {
 class Arsenal {
   constructor(rats, fx, sfx) {
     this.rats = rats; this.fx = fx; this.sfx = sfx; this.cool = 0; this.shots = 0;
-    this.ammo = {}; this.reloadT = 0; this.reloadOf = null;
+    this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.frenzy = 0;
   }
 
-  reset() { this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.cool = 0; }
+  reset() { this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.cool = 0; this.frenzy = 0; }
 
   loaded(gun, stats) { return this.ammo[gun.id] ?? (this.ammo[gun.id] = stats.mag); }
 
@@ -1834,15 +1867,18 @@ class Arsenal {
       else if ((this.reloadT -= dt) <= 0) { this.reloadT = 0; this.ammo[gun.id] = stats.mag; this.sfx.click(true); }
     }
     this.cool -= dt;
+    // Frenzy: double fire rate and a magazine that never runs dry.
+    const frenzy = this.frenzy > 0;
+    if (frenzy) { this.frenzy -= dt; this.reloadT = 0; this.ammo[gun.id] = stats.mag; }
     // Not firing (or reloading) must not bank shots for later.
     if (!firing || this.reloadT > 0) { if (this.cool < 0) this.cool = 0; return 0; }
-    this.fx.tracers.material.color.setHex(stats.heat ? 0xff8a3a : 0xfff2a0);
+    this.fx.tracers.material.color.setHex(frenzy ? 0xffc23a : stats.heat ? 0xff8a3a : 0xfff2a0);
     let dx = aim.x - origin.x, dy = aim.y - origin.y, dz = aim.z - origin.z;
     const l = Math.hypot(dx, dy, dz) || 1;
     dx /= l; dy /= l; dz /= l;
     let kills = 0;
     while (this.cool <= 0 && this.loaded(gun, stats) > 0) {
-      this.cool += 1 / stats.rate;
+      this.cool += 1 / (stats.rate * (frenzy ? 2 : 1));
       this.shots++;
       this.ammo[gun.id]--;
       for (let p = 0; p < stats.pellets; p++) {
@@ -2016,6 +2052,13 @@ class Sfx {
     const s = this.ctx.createBufferSource(); s.buffer = this.noise;
     const f = this.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2200;
     s.connect(f); this.env(f, 0.35, 0.02, 0.8); s.start(); s.stop(this.ctx.currentTime + 0.9);
+  }
+
+  // A short bell, `step` semitones above A5: rising steps for streak tiers.
+  ding(step) {
+    if (!this.ctx) return;
+    const o = this.ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 880 * 2 ** (step / 12);
+    this.env(o, 0.18, 0.005, 0.35); o.start(); o.stop(this.ctx.currentTime + 0.4);
   }
 
   chime() {
@@ -2301,39 +2344,67 @@ class WaveBody {
 }
 
 // ---- popups.js ----
+// "+$N" under your money, away from the shooting: it sums the cash coming in and fades a moment after it stops.
+class CashTally {
+  constructor(el) { this.el = el; this.clear(); }
 
-const POP_COUNT = 32, POP_LIFE = 0.9;
-
-// "+$1" labels that rise off each killed rat. A fixed pool of divs, recycled oldest-first.
-class MoneyPops {
-  constructor(el) {
-    this.items = Array.from({ length: POP_COUNT }, () => {
-      const div = document.createElement('div');
-      div.className = 'pop'; el.appendChild(div);
-      return { div, x: 0, y: 0, z: 0, t: 0 };
-    });
-    this.head = 0; this.v = new THREE.Vector3();
+  add(n) {
+    this.sum += n; this.t = 1.4; this.bump = 0.15;
+    this.el.textContent = `+$${this.sum}`;
   }
 
-  add(x, y, z, text) {
-    const p = this.items[this.head]; this.head = (this.head + 1) % POP_COUNT;
-    p.x = x + (Math.random() - 0.5) * 0.4; p.y = y; p.z = z; p.t = POP_LIFE;
-    p.div.textContent = text;
+  clear() { this.sum = 0; this.t = 0; this.bump = 0; this.el.style.opacity = 0; }
+
+  update(dt) {
+    if (this.t <= 0) return;
+    this.t -= dt; this.bump = Math.max(0, this.bump - dt);
+    if (this.t <= 0) { this.sum = 0; this.el.style.opacity = 0; return; }
+    this.el.style.opacity = Math.min(1, this.t / 0.4);
+    this.el.style.transform = `scale(${1 + this.bump * 2})`;
+  }
+}
+
+// ---- streak.js ----
+
+// The kill streak: kills less than COMBO.gap seconds apart keep it alive, and each tier reached adds 1 to the cash
+// every kill pays. Its meter sits under the money, out of the line of fire.
+class Streak {
+  constructor(el, sfx) {
+    this.el = el; this.sfx = sfx;
+    el.innerHTML = '<div class="row"><b></b><span></span></div><div class="drain"><i></i></div><div class="fz"></div>';
+    [this.multEl, this.textEl] = el.querySelectorAll('.row > *');
+    this.barEl = el.querySelector('.drain i'); this.fzEl = el.querySelector('.fz');
+    this.reset();
   }
 
-  clear() { for (const p of this.items) { p.t = 0; p.div.style.opacity = 0; } }
+  reset() { this.count = 0; this.t = 0; this.mult = 1; this.best = 0; this.shown = ''; this.el.classList.remove('show', 'up'); }
 
-  update(dt, camera) {
-    const w = innerWidth, h = innerHeight;
-    for (const p of this.items) {
-      if (p.t <= 0) continue;
-      p.t -= dt;
-      const v = this.v.set(p.x, p.y + (POP_LIFE - p.t) * 1.8, p.z).project(camera);
-      if (p.t <= 0 || v.z > 1) { p.div.style.opacity = 0; continue; }
-      const grow = Math.min(1, (POP_LIFE - p.t) / 0.12);
-      p.div.style.opacity = Math.min(1, p.t / 0.3);
-      p.div.style.transform = `translate(${(v.x + 1) * 0.5 * w}px, ${(1 - v.y) * 0.5 * h}px) translate(-50%, -50%) scale(${0.6 + 0.4 * grow})`;
+  // Counts a kill and returns what it pays.
+  kill() {
+    this.count++; this.t = COMBO.gap;
+    this.best = Math.max(this.best, this.count);
+    const m = 1 + COMBO.tiers.filter((k) => this.count >= k).length;
+    if (m > this.mult) {
+      this.mult = m; this.sfx.ding(m * 3);
+      this.el.classList.remove('up'); void this.el.offsetWidth; this.el.classList.add('up');
     }
+    return this.mult;
+  }
+
+  update(dt, frenzy) {
+    if (this.t > 0 && (this.t -= dt) <= 0) { this.count = 0; this.mult = 1; }
+    const show = this.count >= 3 || frenzy > 0;
+    this.el.classList.toggle('show', show);
+    if (!show) return;
+    const next = COMBO.tiers.find((k) => k > this.count);
+    const text = `${this.mult}|${this.count}|${next}|${Math.ceil(frenzy)}`;
+    if (text !== this.shown) {
+      this.shown = text;
+      this.multEl.textContent = `x${this.mult}`;
+      this.textEl.textContent = this.count >= 3 ? `${this.count} streak${next ? ` · x${this.mult + 1} at ${next}` : ''}` : '';
+      this.fzEl.textContent = frenzy > 0 ? `FRENZY ${Math.ceil(frenzy)}s` : '';
+    }
+    this.barEl.style.width = `${(this.t / COMBO.gap) * 100}%`;
   }
 }
 
@@ -2565,6 +2636,13 @@ function createShop(save, persist, onChange, guns) {
     open(gunId) { if (gunId) { sel = gunId; item = 'gun:' + gunId; } render(); $('shopPanel').classList.remove('hidden'); view.start(); },
     close() { $('shopPanel').classList.add('hidden'); view.stop(); },
     get isOpen() { return !$('shopPanel').classList.contains('hidden'); },
+    // True when there is anything the player could buy right now.
+    affordable() {
+      const m = save.money;
+      if (GUNS.some((g) => !save.owned[g.id] && m >= g.price)) return true;
+      if (GEAR_UPS.some((u) => (save.up[u.id] || 0) < u.max && m >= gearCost(u, save.up[u.id] || 0))) return true;
+      return GUNS.some((g) => save.owned[g.id] && GUN_UPS.some((u) => { const l = gunLvl(g, u.id); return l < u.max && m >= gunUpCost(g, u, l); }));
+    },
   };
 }
 
@@ -2636,7 +2714,8 @@ const kit = await loadModels();
 const rats = new Rats(scene, kit.rat);
 const fx = new FX(scene, kit.rat);
 fx.groundAt = (x, z) => (world ? world.hgt[world.cellOf(x, z)] : 0);
-const pops = new MoneyPops($('pops'));
+const tally = new CashTally($('tally'));
+const streak = new Streak($('streak'), sfx);
 const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
@@ -2656,14 +2735,24 @@ let shotsSeen = 0;
 let world = null, mode = 'menu', run = null, toolIdx = 0, sprayCd = 0;
 const aim = new THREE.Vector3(), tip = new THREE.Vector3();
 
-rats.onKill = (x, y, z, yaw, s) => {
+const earn = (n) => { run.earned += n; save.money += n; tally.add(n); };
+rats.onKill = (x, y, z, yaw, s, gold) => {
   fx.ratDeath(x, y, z, yaw, s);
-  if (run) { run.kills++; if (run.kind !== 'stress') { run.earned++; save.money++; pops.add(x, y + 1, z, '+$1'); } }
+  if (run) {
+    run.kills++;
+    const mult = streak.kill();
+    if (run.kind !== 'stress') earn(gold ? GOLD.pay * mult : mult);
+    if (gold) {
+      run.golds++; arsenal.frenzy = GOLD.frenzy;
+      fx.burst(x, y + 0.5, z, 40, 1, 0.82, 0.2, 9, 20);
+      sfx.chime(); toast(`GOLDEN RAT! +$${GOLD.pay * mult} · FRENZY: double fire rate, no reloading`);
+    }
+  }
   if (Math.random() < 0.35) sfx.squeak();
 };
 arsenal.onNestDestroyed = () => {
   rats.alertAll();
-  run.earned += 25;
+  earn(25);
   const left = world.nests.filter((n) => n.alive).length;
   toast(left ? `Nest destroyed! ${left} left` : 'All nests destroyed! Finish the rats.');
 };
@@ -2705,11 +2794,12 @@ function startRun(kind, idx) {
   const seed = kind === 'contract' ? 1000 + idx * 7919 : kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
-  fx.clear(); gas.clear(); arsenal.reset(); pops.clear();
+  fx.clear(); gas.clear(); arsenal.reset(); tally.clear(); streak.reset();
+  rats.escaped = 0; shopReady = false;
   sprayCd = 0;
   player.reset(world.spawn.x, world.spawn.z, maxHp());
   world.updateFlow(player.pos.x, player.pos.z);
-  run = { kind, idx, spec, budget: spec.budget - spec.preRats, kills: 0, earned: 0, time: 0, wave: 0, waveLeft: 0, waveT: 3, spawnAcc: 0, god: kind === 'stress', simMs: 0, air: 0 };
+  run = { kind, idx, spec, budget: spec.budget - spec.preRats, kills: 0, earned: 0, time: 0, wave: 0, waveLeft: 0, waveT: 3, spawnAcc: 0, god: kind === 'stress', simMs: 0, air: 0, golds: 0, goldT: GOLD.every[1] };
   if (spec.preRats > 0) {
     const per = Math.ceil(spec.preRats / world.nests.length);
     let placed = 0;
@@ -2738,12 +2828,16 @@ function endRun(win) {
   save.money += pay;
   if (win && run.kind === 'contract') save.cleared[run.spec.id] = true;
   if (run.kind === 'survival') save.bestWave = Math.max(save.bestWave, run.wave);
+  const record = streak.best > (save.bestStreak || 0);
+  if (record) save.bestStreak = streak.best;
   persist();
   if (win) sfx.chime();
   const mins = Math.floor(run.time / 60), secs = String(Math.floor(run.time % 60)).padStart(2, '0');
   $('rTitle').textContent = run.kind === 'stress' ? 'Stress test over' : win ? 'Street cleared!' : run.kind === 'survival' ? `Overrun on wave ${run.wave}` : 'Overrun!';
   $('rTitle').className = win ? 'win' : 'lose';
   $('rStats').innerHTML = `<div><b>${run.kills}</b> rats</div><div><b>${mins}:${secs}</b> time</div>` +
+    `<div><b>${streak.best}</b> best streak${record ? ' <i class="rec">NEW RECORD</i>' : ` (record ${save.bestStreak || 0})`}</div>` +
+    (run.golds ? `<div><b>${run.golds}</b> golden rat${run.golds > 1 ? 's' : ''}</div>` : '') +
     (pay ? `<div><b>$${pay}</b> job pay</div>` : '') + `<div><b>$${total}</b> earned</div>`;
   $('result').classList.remove('hidden');
 }
@@ -2981,7 +3075,9 @@ function hud(dt) {
   $('ammoNote').textContent = arsenal.reloadT > 0 ? 'RELOADING' : arsenal.loaded(g, st) === 0 ? (touch ? 'Tap to reload' : 'R to reload') : '';
   $('sprayCd').style.height = `${(sprayCd / SPRAY.cooldown) * 100}%`;
   $('sprayT').textContent = sprayCd > 0 ? Math.ceil(sprayCd) : '';
-  pops.update(dt, camera);
+  tally.update(dt);
+  streak.update(dt, arsenal.frenzy);
+  goldTag();
   $('btnAuto').classList.toggle('on', !!save.autoRounds);
   $('break').classList.toggle('hidden', !waves.resting);
   if (waves.resting) $('breakT').textContent = Math.ceil(waves.restT);
@@ -2994,6 +3090,22 @@ function hud(dt) {
   $('objective').textContent = run.kind === 'contract' ? `${run.spec.name} · Nests ${alive}/${world.nests.length} · Rats ${rats.n}`
     : run.kind === 'survival' ? `Wave ${run.wave} · Rats ${rats.n}` : `Stress test · ${rats.n} rats`;
   $('money').textContent = `$${save.money}`;
+  // Nudge toward the shop the moment something becomes affordable.
+  const ready = run.kind !== 'stress' && shop.affordable();
+  if (ready && !shopReady) sfx.ding(7);
+  shopReady = ready;
+  $('shopReady').classList.toggle('hidden', !ready); $('btnShop').classList.toggle('ready', ready);
+}
+let shopReady = false;
+// Where the golden rat is, as an arrow relative to where you face.
+function goldTag() {
+  const el = $('goldTag');
+  if (!rats.golds.length) { el.classList.add('hidden'); return; }
+  const i = rats.golds[0], dx = rats.x[i] - player.pos.x, dz = rats.z[i] - player.pos.z;
+  const a = Math.atan2(dx, dz) - view.yaw + Math.PI;
+  el.classList.toggle('hidden', false);
+  $('goldArrow').style.transform = `rotate(${-a}rad)`;
+  $('goldDist').textContent = `${Math.round(Math.hypot(dx, dz))} studs · ${Math.ceil(rats.life[i])}s`;
 }
 
 // ---------- menu ----------
@@ -3044,7 +3156,7 @@ function spawnStep(dt) {
   } else if (run.kind === 'survival') {
     // A round ends, and its break starts, only when its last rat is dead.
     // Auto rounds: the next round pours in as soon as this one has finished spawning, with no break.
-    if (run.waveLeft <= 0 && (rats.n === 0 || save.autoRounds)) {
+    if (run.waveLeft <= 0 && (rats.n === rats.golds.length || save.autoRounds)) {
       if (run.wave > 0 && !run.rested && !save.autoRounds) { run.rested = true; waves.rest(); toast(`Wave ${run.wave} cleared! Break time.`); return; }
       run.rested = false;
       run.wave++;
@@ -3064,6 +3176,18 @@ function spawnStep(dt) {
     let k = 0;
     while (rats.n < 1000 && k++ < 40) spawnFar(HUNT);
   }
+}
+
+// Every so often a golden rat turns up somewhere away from you and runs; it escapes after GOLD.life seconds.
+function goldStep(dt) {
+  if (run.kind === 'stress' || waves.resting || rats.n < 15 || rats.golds.length) return;
+  if ((run.goldT -= dt) > 0) return;
+  run.goldT = GOLD.every[0] + Math.random() * (GOLD.every[1] - GOLD.every[0]);
+  const i = spawnFar(HUNT);
+  if (i < 0) return;
+  rats.gold[i] = 1; rats.life[i] = GOLD.life; rats.speed[i] *= GOLD.speedMul; rats.size[i] = 1.15;
+  rats.golds.push(i);
+  sfx.ding(12); toast('A GOLDEN RAT! Catch it for cash and a FRENZY');
 }
 
 function stomp() {
@@ -3119,6 +3243,8 @@ function play(dt, time) {
   view.update(player.pos, dt);
   world.updateFlow(player.pos.x, player.pos.z);
   spawnStep(dt);
+  goldStep(dt);
+  const escaped = rats.escaped;
   const wmsg = waves.update(dt, world, player, run);
   if (wmsg) toast(wmsg);
   gas.update(dt);
@@ -3126,6 +3252,8 @@ function play(dt, time) {
   const t0 = performance.now();
   rats.update(dt, world, player, time);
   run.simMs += (performance.now() - t0 - run.simMs) * 0.1;
+  if (rats.escaped > escaped) toast('The golden rat got away!');
+  if (rats.golds.length && Math.random() < dt * 8) { const g = rats.golds[0]; fx.burst(rats.x[g], rats.y[g] + 0.6, rats.z[g], 2, 1, 0.85, 0.25, 2, -3); }
 
   if (rats.biters > 0 && !run.god) {
     player.hp -= rats.biters * RAT.biteDps * dt;
@@ -3145,7 +3273,7 @@ function play(dt, time) {
   for (const n of world.nests) if (n.alive && n.bar.visible) n.bar.quaternion.copy(camera.quaternion);
 
   if (player.hp <= 0) endRun(false);
-  else if (run.kind === 'contract' && world.nests.every((n) => !n.alive) && rats.n === 0) endRun(true);
+  else if (run.kind === 'contract' && world.nests.every((n) => !n.alive) && rats.n === rats.golds.length) endRun(true);
 }
 
 let last = performance.now();

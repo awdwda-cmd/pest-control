@@ -58,6 +58,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #crosshair i:nth-child(4) { width: 8px; height: 2px; top: -1px; left: var(--gap); }
 #crosshair b { position: absolute; width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; background: #fff; }
 #crosshair.hit i { background: #ff3b3b; }
+#crosshair::after { content: '✕'; position: absolute; left: -9px; top: -13px; width: 18px; text-align: center; font: 900 20px Montserrat, sans-serif; color: #ff3030; text-shadow: 0 0 3px #000; opacity: 0; }
+#crosshair.kill::after { animation: killX 0.22s ease-out; }
+@keyframes killX { 0% { opacity: 1; transform: scale(1.6); } 100% { opacity: 0; transform: scale(1); } }
+/* Multi-kill callout: under the objective, clear of the crosshair. */
+#callout { position: absolute; top: 108px; left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity 0.25s; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: 0 2px 4px #000, 0 0 10px rgba(255, 120, 0, 0.6); }
+#callout.show { opacity: 1; }
+#callout.pop { animation: calloutPop 0.3s ease-out; }
+#callout b { font-weight: 900; font-size: 26px; font-style: italic; color: #ffcf3a; letter-spacing: 1px; }
+#callout span { font-weight: 800; font-size: 16px; color: #7dff6a; }
+@keyframes calloutPop { 0% { transform: translateX(-50%) scale(1.5); } 100% { transform: translateX(-50%) scale(1); } }
+body.touch #callout { top: calc(var(--st) + 92px); }
+body.touch #callout b { font-size: 20px; }
 #c { cursor: none; }
 #bar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; }
 #hotbar { display: flex; gap: 6px; pointer-events: auto; }
@@ -273,6 +285,7 @@ body.touch #btnSkip { padding: 9px 16px; }
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop">$</button>
   <div id="ammo"><b id="ammoN"></b><span id="ammoM"></span><div id="ammoNote"></div></div>
   <div id="toast"></div>
+  <div id="callout"></div>
   <button id="btnAuto" class="hidden">AUTO ROUNDS<span class="desk"> (T)</span></button>
   <div id="break" class="hidden"><span>Break · next round in <b id="breakT">30</b>s</span><button id="btnSkip">Skip<span class="desk"> (N)</span></button></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
@@ -358,7 +371,10 @@ const MAX_RATS = 1200;
 const STOMP = { radius: 2.8, scare: 7, minAir: 0.3 };
 
 const RAT = {
-  speed: 8.5, speedVar: 2, idleSpeed: 3,
+  speed: 7, speedVar: 1.5, idleSpeed: 3,
+  // Hunting rats scurry: each `cycle`-second beat they dash (at `dash` x speed, off to a new side by up to `zig`) for
+  // the `run` fraction, then freeze. Averages about 0.9 x speed.
+  gait: { cycle: [0.6, 1.3], run: 0.68, dash: 1.3, rest: 0.08, zig: 0.6 },
   hp: 1,
   biteRange: 1.7, biteDps: 1.45, maxBiters: 12,
   aggroRange: 22, noiseRange: 30,
@@ -1783,10 +1799,13 @@ class Rats {
           }
         } else { dvx = world.dirX[c] * sp; dvz = world.dirZ[c] * sp; }
         if (this.lunge[i] <= 0) {
-          // Sideways wobble so the flood ripples instead of marching in grid lines.
-          const w = Math.sin(time * 3 + this.phase[i] * 5) * 0.35;
+          // Scurry like a real rat: dash off at a slant, freeze, dash again. Each rat keeps its own beat.
+          const G = RAT.gait, f0 = this.flank[i] * 7.31, cyc = G.cycle[0] + (G.cycle[1] - G.cycle[0]) * (f0 - Math.floor(f0));
+          const u = time / cyc + f0, beat = Math.floor(u);
+          let h = Math.sin(beat * 12.9898 + f0 * 78.233) * 43758.5453; h -= Math.floor(h);
+          const m = u - beat < G.run ? G.dash : G.rest, w = (h - 0.5) * 2 * G.zig;
           const ox = -dvz * w, oz = dvx * w;
-          dvx += ox; dvz += oz;
+          dvx = (dvx + ox) * m; dvz = (dvz + oz) * m;
         }
       } else if (st === INWAVE) {
         // Hold the slot in the moving formation; the formation itself moves in a straight line.
@@ -1817,7 +1836,7 @@ class Rats {
           if (inward > 0) { dvx += ox * inward * 1.2; dvz += oz * inward * 1.2; }
         }
       }
-      const steer = st === INWAVE || st === SPLASH ? 1 : Math.min(1, dt * 9);
+      const steer = st === INWAVE || st === SPLASH ? 1 : Math.min(1, dt * (st === HUNT ? 16 : 9));
       this.vx[i] += (dvx - this.vx[i]) * steer;
       this.vz[i] += (dvz - this.vz[i]) * steer;
 
@@ -1961,7 +1980,9 @@ class FX {
     this.corpse.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.corpse.frustumCulled = false;
     this.cLife = new Float32Array(CORPSES); this.cData = new Float32Array(CORPSES * 5); this.cVy = new Float32Array(CORPSES); this.cFloor = new Float32Array(CORPSES); this.cHead = 0;
-    this.groundAt = () => 0;
+    // Flung corpses: sideways velocity, tumble angle and its spin.
+    this.cVx = new Float32Array(CORPSES); this.cVz = new Float32Array(CORPSES); this.cRoll = new Float32Array(CORPSES); this.cSpin = new Float32Array(CORPSES);
+    this.groundAt = () => 0; this.wallAt = () => false;
 
     const sg = new THREE.CircleGeometry(0.6, 9); sg.rotateX(-Math.PI / 2);
     this.splat = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ color: 0x5c0d0d, polygonOffset: true, polygonOffsetFactor: -2 }), SPLATS);
@@ -1998,15 +2019,19 @@ class FX {
     this.corpse.instanceMatrix.needsUpdate = true; this.splat.instanceMatrix.needsUpdate = true;
   }
 
-  ratDeath(x, y, z, yaw, size) {
+  // (kx, kz): the way the kill knocks it, unit length; power scales the throw.
+  ratDeath(x, y, z, yaw, size, kx = 0, kz = 0, power = 1) {
     const i = this.cHead; this.cHead = (i + 1) % CORPSES;
-    // A rat killed in the air (a wave, a car roof edge) drops; its blood lands on whatever is below it.
     const floor = this.groundAt(x, z);
-    this.cLife[i] = 7; const d = this.cData; d[i * 5] = x; d[i * 5 + 1] = Math.max(y, floor); d[i * 5 + 2] = z; d[i * 5 + 3] = yaw; d[i * 5 + 4] = size;
-    this.cVy[i] = 0; this.cFloor[i] = floor;
+    this.cLife[i] = 7; const d = this.cData; d[i * 5] = x; d[i * 5 + 1] = Math.max(y, floor) + 0.05; d[i * 5 + 2] = z; d[i * 5 + 3] = yaw; d[i * 5 + 4] = size;
+    const sp = (4 + Math.random() * 5) * power, side = (Math.random() - 0.5) * 0.8;
+    this.cVx[i] = (kx - kz * side) * sp; this.cVz[i] = (kz + kx * side) * sp;
+    this.cVy[i] = (6 + Math.random() * 5) * power; this.cFloor[i] = floor;
+    this.cRoll[i] = 0; this.cSpin[i] = (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10);
     const s = this.sHead; this.sHead = (s + 1) % SPLATS;
-    this.sLife[s] = 14; const e = this.sData; e[s * 4] = x; e[s * 4 + 1] = floor + 0.03; e[s * 4 + 2] = z; e[s * 4 + 3] = 0.6 + Math.random() * 0.9;
-    this.burst(x, y + 0.4, z, 6, 0.55, 0.05, 0.05, 7, 40);
+    this.sLife[s] = 14; const e = this.sData; e[s * 4] = x; e[s * 4 + 1] = floor + 0.03; e[s * 4 + 2] = z; e[s * 4 + 3] = 0.7 + Math.random() * 1.1;
+    this.burst(x, y + 0.4, z, 12, 0.6, 0.04, 0.04, 9, 40);
+    this.burst(x, y + 0.4, z, 3, 0.25, 0.02, 0.02, 5, 30);
   }
 
   burst(x, y, z, n, r, g, b, speed, grav) {
@@ -2044,13 +2069,17 @@ class FX {
       if (this.cLife[i] <= 0) continue;
       this.cLife[i] -= dt;
       const d = this.cData, s = d[i * 5 + 4], sink = Math.max(0, 1.5 - this.cLife[i]) * 0.5;
-      if (d[i * 5 + 1] > this.cFloor[i]) {
-        this.cVy[i] -= 60 * dt;
+      if (d[i * 5 + 1] > this.cFloor[i] || this.cVy[i] > 0) {
+        // In flight: tumble, stop dead against walls, land on whatever is below (a car roof, the curb).
+        const nx = d[i * 5] + this.cVx[i] * dt, nz = d[i * 5 + 2] + this.cVz[i] * dt;
+        if (this.wallAt(nx, nz)) { this.cVx[i] = 0; this.cVz[i] = 0; } else { d[i * 5] = nx; d[i * 5 + 2] = nz; this.cFloor[i] = this.groundAt(nx, nz); }
+        this.cVy[i] -= 45 * dt; this.cRoll[i] += this.cSpin[i] * dt;
         d[i * 5 + 1] = Math.max(this.cFloor[i], d[i * 5 + 1] + this.cVy[i] * dt);
-      }
+        if (d[i * 5 + 1] <= this.cFloor[i]) { this.cVy[i] = 0; this.cVx[i] = 0; this.cVz[i] = 0; }
+      } else this.cRoll[i] *= Math.max(0, 1 - dt * 14);
       if (this.cLife[i] <= 0) tmp.makeScale(0, 0, 0);
       else {
-        tmp.makeRotationZ(Math.PI); rot.makeRotationY(d[i * 5 + 3]); tmp.premultiply(rot);
+        tmp.makeRotationZ(Math.PI); rot.makeRotationX(this.cRoll[i]); tmp.premultiply(rot); rot.makeRotationY(d[i * 5 + 3]); tmp.premultiply(rot);
         tmp.scale(new THREE.Vector3(s, s, s));
         tmp.setPosition(d[i * 5], d[i * 5 + 1] + this.ratH * s - sink, d[i * 5 + 2]);
       }
@@ -2212,7 +2241,7 @@ class Sfx {
   constructor() {
     this.ctx = null; this.bufs = {}; this.loops = {}; this.live = {};
     this.lx = 0; this.lz = 0; this.yaw = 0;
-    this.t = { squeak: 0, bite: 0, grunt: 0, heart: 0, siren: 40 };
+    this.t = { squeak: 0, bite: 0, grunt: 0, heart: 0, siren: 40, tick: 0 };
     this.miniOn = false; this.active = false; this.waveOn = false; this.step = 0;
     try { this.muted = localStorage.getItem(MUTE_KEY) === '1'; } catch { this.muted = false; }
   }
@@ -2387,6 +2416,14 @@ class Sfx {
   spray() { this.play('spray', { vol: 0.7, vary: 0.04 }); }
 
   // ---- rewards ----
+  // A soft pop per kill that climbs two octaves over a 48-kill streak, so a run of kills sounds like it's building.
+  killTick(count) {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t - this.t.tick < 0.045) return;
+    this.t.tick = t;
+    this.tone([520 * Math.pow(2, Math.min(count, 48) / 24)], 0, 'sine', 0.05);
+  }
+  multi(n) { this.play('cash', { vol: 0.35, rate: 0.9 + Math.min(n, 30) * 0.02 }); this.tone([784, 988, 1175, 1568].slice(0, n >= 12 ? 4 : n >= 5 ? 3 : 2), 0.05, 'triangle', 0.09); }
   tier(mult) { this.play('levelup', { vol: 0.5, rate: 0.85 + mult * 0.08 }); }
   goldAppears() { this.play('sparkle', { vol: 0.5 }); }
   goldCaught() { this.play('cash', { vol: 0.5 }); this.play('powerup', { vol: 0.4, delay: 0.18 }); }
@@ -2758,6 +2795,34 @@ class Streak {
   }
 }
 
+// Kills landing within `MULTI.gap` of each other chain into a multi-kill: a callout under the objective that grows
+// as the chain does, and a bonus paid when it ends.
+const MULTI = { gap: 0.35, names: [[30, 'EXTERMINATION!'], [20, 'MASSACRE!'], [12, 'RAMPAGE!'], [7, 'MEGA KILL'], [5, 'MULTI KILL'], [4, 'QUAD KILL'], [3, 'TRIPLE KILL'], [2, 'DOUBLE KILL']] };
+const multiBonus = (n) => (n < 3 ? 0 : n);
+
+class MultiKill {
+  constructor(el, sfx) { this.el = el; this.sfx = sfx; this.reset(); }
+
+  reset() { this.n = 0; this.t = 0; this.show = 0; this.el.classList.remove('show'); }
+
+  kill() {
+    this.n++; this.t = MULTI.gap;
+    if (this.n < 2) return;
+    const name = MULTI.names.find(([k]) => this.n >= k)[1], bonus = multiBonus(this.n);
+    this.el.innerHTML = `<b>${name}</b>${this.n >= 3 ? ` <span>x${this.n} · +$${bonus}</span>` : ''}`;
+    this.el.classList.remove('pop'); void this.el.offsetWidth; this.el.classList.add('show', 'pop');
+    this.show = 1.1;
+    if (MULTI.names.some(([k]) => k === this.n)) this.sfx.multi(this.n);
+  }
+
+  // Returns the bonus once a chain of 3 or more ends.
+  update(dt) {
+    if (this.show > 0 && (this.show -= dt) <= 0) this.el.classList.remove('show');
+    if (this.t > 0 && (this.t -= dt) <= 0) { const b = multiBonus(this.n); this.n = 0; return b; }
+    return 0;
+  }
+}
+
 // ---- shopview.js ----
 
 const SV_ICON = 96;
@@ -3109,8 +3174,10 @@ const kit = await loadModels();
 const rats = new Rats(scene, kit.rat);
 const fx = new FX(scene, kit.rat);
 fx.groundAt = (x, z) => (world ? world.hgt[world.cellOf(x, z)] : 0);
+fx.wallAt = (x, z) => !world || x < 0 || z < 0 || x > world.W || z > world.D || world.blocked[world.cellOf(x, z)] === 1;
 const tally = new CashTally($('tally'));
 const streak = new Streak($('streak'), sfx);
+const multi = new MultiKill($('callout'), sfx);
 const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
@@ -3132,10 +3199,13 @@ const aim = new THREE.Vector3(), tip = new THREE.Vector3();
 
 const earn = (n) => { run.earned += n; save.money += n; tally.add(n); };
 rats.onKill = (x, y, z, yaw, s, gold) => {
-  fx.ratDeath(x, y, z, yaw, s);
+  // Kills fling the rat away from you.
+  const kx = x - player.pos.x, kz = z - player.pos.z, kl = Math.hypot(kx, kz) || 1;
+  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, gold ? 1.6 : 1);
   if (run) {
     run.kills++;
     const mult = streak.kill();
+    multi.kill(); sfx.killTick(streak.count); killMarker();
     if (run.kind !== 'stress') earn(gold ? GOLD.pay * mult : mult);
     if (gold) {
       run.golds++; arsenal.frenzy = GOLD.frenzy;
@@ -3189,7 +3259,7 @@ function startRun(kind, idx) {
   const seed = kind === 'contract' ? 1000 + idx * 7919 : kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
-  fx.clear(); gas.clear(); arsenal.reset(); tally.clear(); streak.reset(); night.reset();
+  fx.clear(); gas.clear(); arsenal.reset(); tally.clear(); streak.reset(); multi.reset(); night.reset();
   rats.escaped = 0; shopReady = false;
   sprayCd = 0;
   player.reset(world.spawn.x, world.spawn.z, maxHp());
@@ -3461,6 +3531,8 @@ function buildHotbar() {
 }
 let hudT = 0, frames = 0, fpsT = 0, fps = 0, hitT = 0;
 function hitMarker() { $('crosshair').classList.add('hit'); hitT = 0.12; }
+// A kill flashes the crosshair into a red X for a moment.
+function killMarker() { const c = $('crosshair'); c.classList.remove('kill'); void c.offsetWidth; c.classList.add('kill'); }
 function hud(dt) {
   frames++; fpsT += dt;
   if (fpsT >= 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
@@ -3475,6 +3547,8 @@ function hud(dt) {
   $('sprayCd').style.height = `${(sprayCd / SPRAY.cooldown) * 100}%`;
   $('sprayT').textContent = sprayCd > 0 ? Math.ceil(sprayCd) : '';
   tally.update(dt);
+  const bonus = multi.update(dt);
+  if (bonus && run.kind !== 'stress') earn(bonus);
   streak.update(dt, arsenal.frenzy);
   goldTag();
   $('btnAuto').classList.toggle('on', !!save.autoRounds);

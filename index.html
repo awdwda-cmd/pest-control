@@ -210,6 +210,12 @@ body.touch #ammoNote { font-size: 11px; min-height: 0; }
   .gt { font-size: 18px; }
   .help { font-size: 12px; margin-top: 10px; }
 }
+
+#break { position: absolute; top: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 16px; border-radius: 10px; background: rgba(0, 0, 0, 0.62); font-weight: 800; font-size: 15px; white-space: nowrap; }
+#break b { color: var(--gold); }
+#btnSkip { pointer-events: auto; border: 0; border-radius: 8px; padding: 7px 14px; background: var(--accent); font-weight: 800; font-size: 14px; }
+body.touch #break { top: calc(var(--st) + 92px); font-size: 13px; }
+body.touch #btnSkip { padding: 9px 16px; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -233,11 +239,12 @@ body.touch #ammoNote { font-size: 11px; min-height: 0; }
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop">$</button>
   <div id="ammo"><b id="ammoN"></b><span id="ammoM"></span><div id="ammoNote"></div></div>
   <div id="toast"></div>
+  <div id="break" class="hidden"><span>Break · rats regroup in <b id="breakT">30</b>s</span><button id="btnSkip">Skip<span class="desk"> (N)</span></button></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="bar"><div id="hotbar"></div>
     <button id="spray"><span class="num">Q</span><span class="dot" style="background:#7dff6a"></span><span class="nm"><span class="desk">Exterminator Spray</span><span class="mob">SPRAY</span></span><div id="sprayCd"></div><div id="sprayT"></div></button>
   </div>
-  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · 1–4 guns · R reload · Q spray · B shop · Esc pause</div>
+  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · 1–4 guns · R reload · Q spray · B shop · N skip break · Esc pause</div>
   <div id="touchui">
     <div id="stick"><div id="knob"></div></div>
     <button id="btnFire" class="tbtn">FIRE</button>
@@ -356,9 +363,9 @@ function gunStats(g, up) {
 // Exterminator spray: a gas cloud where you aim that rats will not enter.
 const SPRAY = { cooldown: 25, radius: 8, duration: 9, range: 28 };
 
-// Rat wave: a packed mass that gathers at a street end, then charges in a straight line at where you stood.
-// Rats that crash into something taller than they are break off as strays.
-const WAVE = { first: 30, every: 55, jitter: 20, gather: 2.8, speed: 21, width: 13, depth: 9, height: 4.2, sizes: [70, 100, 130, 170] };
+// Rat wave: when `form` rats are hunting you at once (per job), they mass up gatherDist studs down the street and
+// charge in a straight line; below form × disperse the pack breaks up. Then a `rest`-second break (skippable).
+const WAVE = { form: [30, 50, 80, 110], survivalForm: 70, disperse: 0.5, rest: 30, gatherDist: 32, gatherMax: 6, joinRange: 70, speed: 21, height: 4.2 };
 
 // Each job is one city block closed off at both ends. trash = how much garbage is piled on the sidewalks (0..1).
 const CONTRACTS = [
@@ -1262,7 +1269,7 @@ class Rats {
     this.onKill = null;
     // Set by the wave director and the spray: the charging wave's frame, and gas clouds rats keep out of.
     this.wave = null; this.clouds = [];
-    this.crashes = []; this.waveCount = 0;
+    this.crashes = []; this.waveCount = 0; this.huntCount = 0;
 
     this.mesh = new THREE.InstancedMesh(model.parts[0].geo, new THREE.MeshLambertMaterial({ map: model.parts[0].mat.map }), N);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1384,7 +1391,7 @@ class Rats {
     this.alarm.fill(0);
     for (let i = 0; i < n; i++) if (this.state[i] !== IDLE) this.alarm[this.cell[i]] = 1;
     const noises = this.noises, clouds = this.clouds, wave = this.wave;
-    let biters = 0, waveCount = 0;
+    let biters = 0, waveCount = 0, huntCount = 0;
     this.crashes.length = 0;
 
     for (let i = 0; i < n; i++) {
@@ -1404,7 +1411,7 @@ class Rats {
       } else if (st === FLEE || st === SPLASH) {
         this.timer[i] -= dt;
         if (this.timer[i] <= 0) st = HUNT;
-      } else if (st === INWAVE && (!wave || d2p < 5)) st = HUNT;
+      } else if (st === INWAVE && (!wave || (wave.phase === 'charge' && d2p < 5))) st = HUNT;
       if (this.burn[i] > 0) {
         this.burn[i] -= dt;
         if (this.burn[i] <= 0) { this.kill(i); continue; }
@@ -1412,6 +1419,7 @@ class Rats {
       }
       this.state[i] = st;
       if (st === INWAVE) waveCount++;
+      else if (st === HUNT) huntCount++;
 
       let dvx = 0, dvz = 0;
       const sp = this.speed[i];
@@ -1430,7 +1438,8 @@ class Rats {
         // Hold the slot in the moving formation; the formation itself moves in a straight line.
         const tx = wave.cx + wave.px * this.wu[i] + wave.dx * this.wv[i], tz = wave.cz + wave.pz * this.wu[i] + wave.dz * this.wv[i];
         dvx = wave.dx * wave.speed + (tx - x) * 4; dvz = wave.dz * wave.speed + (tz - z) * 4;
-        const l = Math.hypot(dvx, dvz), cap = wave.speed * 1.4 + 6;
+        // Massing up, they scurry to their slots faster than they hunt.
+        const l = Math.hypot(dvx, dvz), cap = wave.phase === 'gather' ? 16 : wave.speed * 1.4 + 6;
         if (l > cap) { dvx *= cap / l; dvz *= cap / l; }
       } else if (st === SPLASH) {
         dvx = this.vx[i] * (1 - dt * 1.2); dvz = this.vz[i] * (1 - dt * 1.2);
@@ -1511,6 +1520,7 @@ class Rats {
         const nx = okX ? x : mvx, nz = okZ ? z : mvz, k2 = world.cellOf(nx, nz);
         const inside = nx > 0.4 && nz > 0.4 && nx < world.W - 0.4 && nz < world.D - 0.4;
         if (inside && !blocked[k2] && hgt[k2] <= y + 2.6) { x = nx; z = nz; y = Math.max(y, hgt[k2]); }
+        else if (wave.phase === 'gather') { if (!okX) this.vx[i] *= 0.3; if (!okZ) this.vz[i] *= 0.3; }
         else if (Math.random() < 0.1) {
           const vl = Math.hypot(this.vx[i], this.vz[i]) + 1e-4;
           this.x[i] = x; this.y[i] = y; this.z[i] = z;
@@ -1548,7 +1558,7 @@ class Rats {
       if (d2p < bite2 && y > py - 1.3 && y < py + 4.5 && st !== FLEE) biters++;
     }
     noises.length = 0;
-    this.waveCount = waveCount;
+    this.waveCount = waveCount; this.huntCount = huntCount;
     this.biters = Math.min(biters, RAT.maxBiters);
     this.writeInstances();
   }
@@ -1993,15 +2003,21 @@ class Gas {
 
 // ---- wave.js ----
 
-// Rat waves: spawn a packed formation at the street end away from the player, let it rear up, then send
-// it in a straight line at where the player stood. rats.js moves the members and breaks them off on impact.
+// Rat waves form out of the horde itself: once enough rats are hunting you, they pull back into one tight
+// pack down the street, rear up, and charge in a straight line through where you stood. When the pack
+// falls below half that size it breaks up and the survivors attack as normal. Every wave is followed by a
+// skippable break in which nests stop producing rats.
 class WaveDirector {
-  constructor(rats, fx, sfx) { this.rats = rats; this.fx = fx; this.sfx = sfx; this.w = null; this.next = Infinity; }
+  constructor(rats, fx, sfx) { this.rats = rats; this.fx = fx; this.sfx = sfx; this.w = null; this.restT = 0; this.form = Infinity; }
+
+  get resting() { return this.restT > 0; }
+  rest() { this.restT = WAVE.rest; }
+  skip() { this.restT = 0; }
 
   reset(run) {
     this.end();
-    this.next = run.kind === 'contract' ? WAVE.first : Infinity;
-    this.size = run.kind === 'contract' ? WAVE.sizes[run.idx] : 0;
+    this.restT = 0;
+    this.form = run.kind === 'contract' ? WAVE.form[run.idx] : run.kind === 'survival' ? WAVE.survivalForm : Infinity;
   }
 
   end() {
@@ -2011,61 +2027,84 @@ class WaveDirector {
     this.sfx.rumble(false);
   }
 
-  // Returns a message for the HUD when a wave starts.
-  trigger(world, player, size) {
-    if (this.w) return null;
-    const r = this.rats, R = world.rand;
-    size = Math.min(size, 1150 - r.n);
-    if (size < 20) return null;
-    const far = player.pos.z > world.D / 2 ? 9 : world.D - 9;
-    const cx = world.W / 2 + (R() - 0.5) * 14, cz = far;
-    let dx = player.pos.x - cx, dz = player.pos.z - cz;
+  // Gathers every hunting rat into formation at a point down the street from the player.
+  massUp(world, player) {
+    const r = this.rats, p = player.pos;
+    // Only rats within reach join, so the pack isn't waiting on stragglers at the far end of the block.
+    const joins = (i) => r.state[i] === HUNT && Math.hypot(r.x[i] - p.x, r.z[i] - p.z) < WAVE.joinRange;
+    let cx = 0, cz = 0, n = 0;
+    for (let i = 0; i < r.n; i++) if (joins(i)) { cx += r.x[i]; cz += r.z[i]; n++; }
+    if (n < this.form) return null;
+    cx /= n; cz /= n;
+    // Back off along the street on the horde's side; flip if that runs off the end of the block.
+    let side = cz >= p.z ? 1 : -1;
+    if (p.z + side * WAVE.gatherDist > world.D - 10 || p.z + side * WAVE.gatherDist < 10) side = -side;
+    const gz = Math.max(10, Math.min(world.D - 10, p.z + side * WAVE.gatherDist));
+    const gx = Math.max(world.W / 2 - 14, Math.min(world.W / 2 + 14, cx));
+    let dx = p.x - gx, dz = p.z - gz;
     const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-    const w = { cx, cz, dx, dz, px: -dz, pz: dx, speed: 0, lift: 0.2, t: 0, phase: 'gather', travel: 0, maxTravel: l + 40 };
-    for (let k = 0; k < size; k++) {
-      const u = (R() - 0.5) * WAVE.width, v = (R() - 0.5) * WAVE.depth;
-      // Taller in the middle and at the front, like a breaking wave.
-      const across = 1 - (2 * u / WAVE.width) ** 2, front = 0.35 + 0.65 * (v / WAVE.depth + 0.5);
-      let x = cx + w.px * u + dx * v, z = cz + w.pz * u + dz * v;
-      if (x < 1 || z < 1 || x > world.W - 1 || z > world.D - 1 || world.blocked[world.cellOf(x, z)]) { x = cx; z = cz; }
-      const i = r.spawn(x, z, world.hgt[world.cellOf(x, z)], INWAVE, x, z, R);
-      if (i < 0) break;
-      r.wu[i] = u; r.wv[i] = v; r.wh[i] = WAVE.height * across * front * Math.sqrt(R());
+    // Packs tighter than the horde ever crowds on its own, so the pile reads as one mass.
+    const width = Math.max(6, Math.min(14, Math.sqrt(n) * 0.9)), depth = width * 0.6;
+    const w = { cx: gx, cz: gz, dx, dz, px: -dz, pz: dx, speed: 0, lift: 0.2, t: 0, phase: 'gather', travel: 0, maxTravel: l + 40 };
+    for (let i = 0; i < r.n; i++) {
+      if (!joins(i)) continue;
+      const u = (Math.random() - 0.5) * width, v = (Math.random() - 0.5) * depth;
+      const across = 1 - (2 * u / width) ** 2, front = 0.35 + 0.65 * (v / depth + 0.5);
+      r.wu[i] = u; r.wv[i] = v; r.wh[i] = WAVE.height * across * front * Math.sqrt(Math.random());
+      r.state[i] = INWAVE;
     }
     this.w = w; r.wave = w;
     this.sfx.rumble(true);
-    return 'RAT WAVE! A swarm is gathering at the end of the street. Get out of its path!';
+    return `RAT WAVE! ${n} rats are massing down the street. Get out of the way!`;
   }
 
+  // Returns a message for the HUD when a wave forms or breaks.
   update(dt, world, player, run) {
-    let msg = null;
-    if (!this.w && run.kind === 'contract' && world.nests.some((n) => n.alive)) {
-      this.next -= dt;
-      if (this.next <= 0) {
-        this.next = WAVE.every + Math.random() * WAVE.jitter;
-        msg = this.trigger(world, player, this.size);
-      }
-    }
     for (let k = 0, c = this.rats.crashes; k < c.length && k < 18; k += 3) {
       this.fx.burst(c[k], c[k + 1] + 0.3, c[k + 2], 3, 0.5, 0.47, 0.42, 6, 30);
       if (k === 0) this.sfx.thud();
     }
+    if (this.restT > 0) { this.restT = Math.max(0, this.restT - dt); return null; }
     const w = this.w;
-    if (!w) return msg;
+    if (!w) return this.rats.huntCount >= this.form ? this.massUp(world, player) : null;
     w.t += dt;
     if (w.phase === 'gather') {
-      // Keeps facing you while it builds, then locks the line and charges.
       let dx = player.pos.x - w.cx, dz = player.pos.z - w.cz;
       const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
       w.dx = dx; w.dz = dz; w.px = -dz; w.pz = dx; w.maxTravel = l + 40;
-      w.lift = Math.min(1, 0.2 + w.t / WAVE.gather);
-      if (w.t >= WAVE.gather) { w.phase = 'charge'; w.speed = WAVE.speed; }
-    } else {
-      w.cx += w.dx * w.speed * dt; w.cz += w.dz * w.speed * dt; w.travel += w.speed * dt;
-      const out = w.cx < 2 || w.cz < 2 || w.cx > world.W - 2 || w.cz > world.D - 2;
-      if (out || w.travel > w.maxTravel || this.rats.waveCount < 6) this.end();
+      w.lift = Math.min(1, 0.2 + w.t / WAVE.gatherMax);
+      if (w.t >= WAVE.gatherMax || (w.t > 1.5 && this.settled() > 0.8)) this.charge();
+      return null;
     }
-    return msg;
+    w.cx += w.dx * w.speed * dt; w.cz += w.dz * w.speed * dt; w.travel += w.speed * dt;
+    const out = w.cx < 2 || w.cz < 2 || w.cx > world.W - 2 || w.cz > world.D - 2;
+    if (out || w.travel > w.maxTravel || this.rats.waveCount < this.form * WAVE.disperse) {
+      this.end(); this.rest();
+      return 'The wave broke up! Break time.';
+    }
+    return null;
+  }
+
+  // Share of the pack standing within 3 studs of its slot.
+  settled() {
+    const r = this.rats, w = this.w;
+    let n = 0, ok = 0;
+    for (let i = 0; i < r.n; i++) {
+      if (r.state[i] !== INWAVE) continue;
+      n++;
+      if (Math.hypot(r.x[i] - (w.cx + w.px * r.wu[i] + w.dx * r.wv[i]), r.z[i] - (w.cz + w.pz * r.wu[i] + w.dz * r.wv[i])) < 3) ok++;
+    }
+    return n ? ok / n : 1;
+  }
+
+  // Rats still stuck far from the pack (in an alley, behind a car) stay behind as normal hunters.
+  charge() {
+    const r = this.rats, w = this.w;
+    for (let i = 0; i < r.n; i++) {
+      if (r.state[i] !== INWAVE) continue;
+      if (Math.hypot(r.x[i] - (w.cx + w.px * r.wu[i] + w.dx * r.wv[i]), r.z[i] - (w.cz + w.pz * r.wu[i] + w.dz * r.wv[i])) > 12) r.state[i] = HUNT;
+    }
+    w.phase = 'charge'; w.speed = WAVE.speed; w.lift = 1;
   }
 }
 
@@ -2352,6 +2391,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') togglePause();
   if (e.code === 'KeyB') openShop();
   if (e.code === 'KeyQ') deploySpray();
+  if (e.code === 'KeyN') waves.skip();
   if (e.code === 'KeyR') { const g = ownedGuns()[toolIdx]; arsenal.reload(g, statsOf(g)); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -2437,6 +2477,7 @@ $('btnAim').addEventListener('click', (e) => { e.stopPropagation(); touchAim = !
 $('btnPause').addEventListener('click', togglePause);
 $('btnShop').addEventListener('click', (e) => { e.stopPropagation(); openShop(); });
 $('spray').addEventListener('pointerdown', (e) => { e.stopPropagation(); deploySpray(); });
+$('btnSkip').addEventListener('pointerdown', (e) => { e.stopPropagation(); waves.skip(); });
 $('ammo').addEventListener('pointerdown', (e) => { e.stopPropagation(); const g = ownedGuns()[toolIdx]; arsenal.reload(g, statsOf(g)); });
 
 // ---------- shop ----------
@@ -2529,6 +2570,8 @@ function hud(dt) {
   $('ammoNote').textContent = arsenal.reloadT > 0 ? 'RELOADING' : arsenal.loaded(g, st) === 0 ? (touch ? 'Tap to reload' : 'R to reload') : '';
   $('sprayCd').style.height = `${(sprayCd / SPRAY.cooldown) * 100}%`;
   $('sprayT').textContent = sprayCd > 0 ? Math.ceil(sprayCd) : '';
+  $('break').classList.toggle('hidden', !waves.resting);
+  if (waves.resting) $('breakT').textContent = Math.ceil(waves.restT);
   hudT -= dt;
   if (hudT > 0) return;
   hudT = 0.15;
@@ -2571,6 +2614,8 @@ renderMenu();
 // ---------- loop ----------
 function spawnStep(dt) {
   const spec = run.spec;
+  // Breaks are a real breather: nests and survival spawns hold off until the break ends or is skipped.
+  if (waves.resting) return;
   if (run.kind === 'contract') {
     const alive = world.nests.filter((n) => n.alive);
     if (!alive.length || run.budget <= 0) return;
@@ -2585,14 +2630,11 @@ function spawnStep(dt) {
     }
   } else if (run.kind === 'survival') {
     if (run.waveLeft <= 0 && rats.n <= 6 + run.wave * 2) {
-      run.waveT -= dt;
-      if (run.waveT <= 0) {
-        run.wave++;
-        run.waveLeft = Math.round(40 + 30 * Math.pow(run.wave, 1.35));
-        run.waveT = 4;
-        const surge = run.wave % 3 === 0 && waves.trigger(world, player, 50 + 15 * run.wave);
-        toast(surge || `Wave ${run.wave}: ${run.waveLeft} rats`);
-      }
+      if (run.wave > 0 && !run.rested) { run.rested = true; waves.rest(); toast(`Wave ${run.wave} cleared! Break time.`); return; }
+      run.rested = false;
+      run.wave++;
+      run.waveLeft = Math.round(40 + 30 * Math.pow(run.wave, 1.35));
+      toast(`Wave ${run.wave}: ${run.waveLeft} rats`);
     }
     if (run.waveLeft > 0) {
       run.spawnAcc += dt * (25 + run.wave * 10);

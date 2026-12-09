@@ -100,7 +100,7 @@ body.touch #btnJump.shake { animation: jumpPulse 0.3s ease-in-out infinite alter
 #ammoM { font-size: 16px; color: var(--muted); margin-left: 4px; }
 #ammoNote { font-size: 13px; color: var(--gold); min-height: 16px; }
 #tally { order: 1; margin-top: 3px; height: 20px; font-family: var(--display); font-size: 16px; color: #7dff6a; text-shadow: 0 2px 0 #000; opacity: 0; transform-origin: right center; }
-#shopReady { order: 3; display: inline-block; margin-top: 3px; padding: 3px 9px; border-radius: 3px; border: 2px solid #000; background: var(--hazard); color: var(--hazard-ink); font-weight: 800; font-size: 12px; animation: pulse 1s ease-in-out infinite; }
+#shopReady { order: 3; display: inline-block; margin-top: 3px; padding: 3px 9px; border-radius: 3px; border: 2px solid #000; background: var(--hazard); color: var(--hazard-ink); font-weight: 800; font-size: 12px; animation: pulse 1s ease-in-out 3; }
 @keyframes pulse { 50% { transform: scale(1.08); } }
 .rec { font-style: normal; color: var(--gold); font-weight: 900; }
 #btnAuto { position: absolute; top: 40px; left: 12px; padding: 7px 12px; border-radius: 4px; color: var(--muted); font-family: var(--display); font-size: 12px; letter-spacing: 0.03em; }
@@ -169,6 +169,12 @@ h2.win { color: var(--good); } h2.lose { color: var(--bad); }
 #rStats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
 #rStats div { background: #0e0f11; border: 2px solid #000; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6); border-radius: 3px; padding: 9px; color: var(--muted); font-weight: 600; font-size: 13px; }
 #rStats b { display: block; color: var(--text); font-family: var(--display); font-weight: 400; font-size: 22px; }
+#rNext { display: block; width: 100%; margin: -6px 0 14px; padding: 9px 10px; border: 2px solid #000; border-radius: 3px; cursor: pointer; text-align: left;
+  background: linear-gradient(90deg, rgba(255, 200, 26, 0.3) var(--p), #0e0f11 var(--p)); color: var(--muted); font: 600 13px 'Montserrat', system-ui, sans-serif; }
+#rNext b { color: var(--text); }
+#rNext.can { background: var(--hazard); color: var(--hazard-ink); }
+#rNext.can b { color: var(--hazard-ink); }
+#rNext.hidden { display: none; }
 .big { display: block; width: 100%; padding: 12px; margin-top: 8px; border-radius: 4px; border: 2px solid #000; background: linear-gradient(180deg, #ffd84a, var(--hazard) 60%, #e0a800); color: var(--hazard-ink); font-family: var(--display); font-size: 17px; letter-spacing: 0.03em; box-shadow: var(--bevel); }
 .big.ghost { background: var(--dither), linear-gradient(180deg, var(--plate-hi), var(--plate-2)); color: var(--text); }
 .big[disabled] { opacity: 0.45; cursor: default; filter: grayscale(0.7); }
@@ -333,7 +339,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <div class="hprow"><img class="hi" data-art="heart" alt=""><div id="hpbar"><div id="hpfill"></div></div></div>
     <div id="money"><img class="hi" data-art="cash" alt=""><span id="moneyN"></span></div>
     <div id="tally"></div>
-    <div id="shopReady" class="hidden">Upgrade ready · <span class="desk">B</span><span class="mob">tap the toolbox</span></div>  </div>
+    <div id="shopReady" class="hidden"><span id="shopReadyT">Upgrade ready</span> ·<span class="desk">B</span><span class="mob">tap the toolbox</span></div>  </div>
   <button id="btnPause" class="iconbtn" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button>
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop"><img data-art="shop" alt=""></button>
   <div id="toast"></div>
@@ -409,6 +415,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <img id="rIcon" class="rico" alt="">
     <h2 id="rTitle"></h2>
     <div id="rStats"></div>
+    <button id="rNext" class="hidden"></button>
     <button id="rRetry" class="big">Play again</button>
     <button id="rMenu" class="big ghost">Back to jobs</button>
   </div>
@@ -457,26 +464,28 @@ const BITER = {
   dps: 9, slow: 0.3, need: 1, jump: 0.5, whip: 0.5, decay: 0.2, gnaw: 0.38, stun: 1.6, throwSpeed: 11,
 };
 
-// Kill streak: kills under `gap` seconds apart keep it alive; each count in `tiers` adds 1 to the cash per kill.
-const COMBO = { gap: 1.6, tiers: [15, 40, 80, 150] };
+// Kill streak: kills under `gap` seconds apart keep it alive; each count in `tiers` is a tier, and `cash` is what a
+// kill pays at each. It tops out at $3, or long streaks on the big jobs pay for the whole shop in one run.
+const COMBO = { gap: 1.6, tiers: [15, 40, 80, 150], cash: [1, 2, 2, 3, 3] };
 // The golden rat: turns up every `every` seconds, runs from you for `life` seconds, and pays `pay` (times the streak
 // multiplier) plus `frenzy` seconds of double fire rate with no reloading.
 const GOLD = { every: [35, 60], life: 22, speedMul: 1.5, pay: 50, frenzy: 8 };
 
-// Every gun fires nails from a magazine. upMul scales its upgrade prices; multiStep is nails added per Multi Shot level.
+// Every gun fires nails from a magazine; multiStep is nails added per Multi Shot level. Each gun fresh from the shop
+// out-hoses the one before it with the same upgrades, so buying one is never a step down.
 const GUNS = [
-  { id: 'nail', name: 'Nail Gun', short: 'Nail Gun', price: 0, rate: 6, mag: 24, reload: 1.2, pellets: 1, spread: 0.012, pierce: 2, upMul: 1, color: '#ffd84a', blurb: 'Your starter. One nail per shot, quick to reload.' },
-  { id: 'scatter', name: 'Nail Scattergun', short: 'Scattergun', price: 700, rate: 1.6, mag: 6, reload: 1.6, pellets: 9, spread: 0.09, pierce: 1, multiStep: 3, upMul: 1.5, color: '#ff9a3c', blurb: 'Nine nails per blast. Tears holes in clumps.' },
-  { id: 'mini', name: 'Nail Minigun', short: 'Minigun', price: 4000, rate: 16, mag: 140, reload: 3, pellets: 1, spread: 0.03, pierce: 2, upMul: 3, color: '#7ad7ff', blurb: 'A wall of nails. Huge magazine, slow reload.' },
+  { id: 'nail', name: 'Nail Gun', short: 'Nail Gun', price: 0, rate: 6, mag: 24, reload: 1.2, pellets: 1, spread: 0.012, pierce: 2, color: '#ffd84a', blurb: 'Your starter. One nail per shot, quick to reload.' },
+  { id: 'scatter', name: 'Nail Scattergun', short: 'Scattergun', price: 700, rate: 2.4, mag: 10, reload: 1.3, pellets: 10, spread: 0.07, pierce: 2, multiStep: 3, color: '#ff9a3c', blurb: 'Ten nails per blast. Tears holes in clumps.' },
+  { id: 'mini', name: 'Nail Minigun', short: 'Minigun', price: 5000, rate: 20, mag: 180, reload: 2.6, pellets: 1, spread: 0.03, pierce: 3, color: '#7ad7ff', blurb: 'A wall of nails. Huge magazine, slow reload.' },
 ];
 
-// Bought per gun.
+// Shared by every gun, so they carry over when you buy the next one.
 const GUN_UPS = [
-  { id: 'mag', name: 'Bigger Mag', desc: '+50% nails per magazine', base: 90, max: 4 },
-  { id: 'rate', name: 'Faster Shooting', desc: '+15% fire rate', base: 120, max: 5 },
-  { id: 'multi', name: 'Multi Shot', desc: 'More nails per shot', base: 250, max: 3 },
-  { id: 'heat', name: 'Heated Nails', desc: 'Hits set nearby rats on fire; fire spreads more each level', base: 300, max: 3 },
-  { id: 'pierce', name: 'Longer Nails', desc: 'Each nail goes through +1 rat', base: 160, max: 3 },
+  { id: 'mag', name: 'Bigger Mag', desc: '+50% nails per magazine', base: 180, max: 4 },
+  { id: 'rate', name: 'Faster Shooting', desc: '+15% fire rate', base: 240, max: 5 },
+  { id: 'multi', name: 'Multi Shot', desc: 'More nails per shot', base: 500, max: 3 },
+  { id: 'heat', name: 'Heated Nails', desc: 'Hits set nearby rats on fire; fire spreads more each level', base: 600, max: 3 },
+  { id: 'pierce', name: 'Longer Nails', desc: 'Each nail goes through +1 rat', base: 320, max: 3 },
 ];
 
 const GEAR_UPS = [
@@ -484,6 +493,8 @@ const GEAR_UPS = [
   { id: 'cloud', name: 'Bigger Cloud', desc: '+2 studs exterminator spray radius', base: 200, max: 3 },
   { id: 'linger', name: 'Strong Formula', desc: 'Exterminator spray lasts +3 seconds', base: 200, max: 3 },
 ];
+
+const upCost = (u, l) => Math.round(u.base * Math.pow(1.75, l));
 
 function gunStats(g, up) {
   const multi = up.multi || 0;
@@ -519,9 +530,8 @@ const SURGE = {
   recycle: 100,
 };
 
-// Rat wave: forms when `form` rats are hunting you (per job), and is also launched straight out of the ground every
-// `every` seconds. It homes in on you (turn rad/s), speeds up from `speed` to `top`, and after passing you swings round
-// for another pass (up to `passes`). Shot below disperse x its size it is crushed and pays `pay` per rat.
+// Rat wave: forms at `form` hunters or rises every `every` s, homes in (turn rad/s, `speed`→`top`) for up to `passes`
+// passes. Shot below disperse x its size it is crushed, paying `pay` x the streak's kill rate per rat.
 const WAVE = {
   form: [30, 50, 80, 110], survivalForm: 70, disperse: 0.4, rest: 30, regroup: 10, gatherDist: 32, gatherMax: 6, joinRange: 70,
   speed: 12, top: 25, accel: 7, turn: 0.8, uturn: 2.6, uturnSpeed: 9, passes: 3,
@@ -3977,10 +3987,12 @@ class CashTally {
 
 // ---- streak.js ----
 
-// The kill streak: kills less than COMBO.gap seconds apart keep it alive, and each tier reached adds 1 to the cash
-// every kill pays. It has no meter; a tier is heard, and the crosshair takes the streak's colour.
+// The kill streak: kills less than COMBO.gap seconds apart keep it alive, and each tier reached raises what a kill
+// pays. It has no meter; a tier is heard, and the crosshair takes the streak's colour.
 class Streak {
   constructor(sfx) { this.sfx = sfx; this.reset(); }
+
+  get cash() { return COMBO.cash[this.mult - 1]; }
 
   reset() { this.count = 0; this.t = 0; this.mult = 1; this.best = 0; }
 
@@ -4086,8 +4098,6 @@ class ShopView {
 // ---- shop.js ----
 
 const GUN_MODEL = { nail: 'nailgun', scatter: 'shotgun', mini: 'minigun' };
-const gunUpCost = (g, u, l) => Math.round(u.base * g.upMul * Math.pow(1.6, l));
-const gearCost = (u, l) => Math.round(u.base * Math.pow(1.6, l));
 const pips = (l, max) => `<span class="pips">${Array.from({ length: max }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</span>`;
 const art = (key) => UI_ART[key.replace(':', '_')];
 // The stat each upgrade changes, so the shop can show "now → next".
@@ -4105,7 +4115,9 @@ function createShop(save, persist, onChange, guns) {
   const view = new ShopView(GUNS.map((g) => ({ key: 'gun:' + g.id, model: guns[GUN_MODEL[g.id]] })));
   $('shopView').querySelector('.svart').prepend(view.canvas);
   let tab = 'gun', sel = 'nail', item = 'gun:nail', popKey = null;
-  const gunLvl = (g, id) => (save.gunUp[g.id] || {})[id] || 0;
+  const upLvl = (id) => save.nailUp[id] || 0;
+  // Every gun, upgrade level and gear level you've already been shown as affordable.
+  const seen = new Set();
   const gun = () => GUNS.find((x) => x.id === sel);
 
   // Price and state of one shop entry: { name, desc, lvl, max, cost, can, done }.
@@ -4120,23 +4132,23 @@ function createShop(save, persist, onChange, guns) {
       return { name: g.name, desc: g.blurb, cost: g.price, done: has, can: !has && m >= g.price };
     }
     if (kind === 'up') {
-      const g = gun(), u = GUN_UPS.find((x) => x.id === id), l = gunLvl(g, id), cost = gunUpCost(g, u, l), own = save.owned[g.id];
-      return { name: u.name, desc: u.desc, lvl: l, max: u.max, cost, done: l >= u.max, can: own && l < u.max && m >= cost, locked: !own };
+      const u = GUN_UPS.find((x) => x.id === id), l = upLvl(id), cost = upCost(u, l);
+      return { name: u.name, desc: u.desc, lvl: l, max: u.max, cost, done: l >= u.max, can: l < u.max && m >= cost };
     }
-    const u = GEAR_UPS.find((x) => x.id === id), l = save.up[id] || 0, cost = gearCost(u, l);
+    const u = GEAR_UPS.find((x) => x.id === id), l = save.up[id] || 0, cost = upCost(u, l);
     return { name: u.name, desc: u.desc, lvl: l, max: u.max, cost, done: l >= u.max, can: l < u.max && m >= cost };
   }
 
   function stats(key) {
     const [kind, id] = key.split(':');
     if (kind === 'gun') {
-      const s = gunStats(GUNS.find((x) => x.id === id), save.gunUp[id] || {});
+      const s = gunStats(GUNS.find((x) => x.id === id), save.nailUp);
       return row('Fire rate', `${s.rate.toFixed(1)}/s`) + row('Magazine', s.mag) + row('Nails per shot', s.pellets) + row('Goes through', `${s.pierce} rats`);
     }
     const e = entry(key);
     if (key === 'gear:poison') return e.done ? row('Carrying', `${save.poison} (full)`) : row('Carrying', `${save.poison} <i>→</i> <em>${Math.min(POISON.carry, save.poison + POISON.pack)}</em>`);
     if (kind === 'up') {
-      const g = gun(), up = save.gunUp[g.id] || {}, [label, f] = UP_STAT[id];
+      const g = gun(), up = save.nailUp, [label, f] = UP_STAT[id];
       const now = f(gunStats(g, up));
       return e.done ? row(label, now) : row(label, `${now} <i>→</i> <em>${f(gunStats(g, { ...up, [id]: e.lvl + 1 }))}</em>`);
     }
@@ -4146,8 +4158,11 @@ function createShop(save, persist, onChange, guns) {
 
   const keysFor = (t) => t === 'gun' ? GUNS.map((g) => 'gun:' + g.id) : t === 'up' ? GUN_UPS.map((u) => 'up:' + u.id) : ['gear:poison', ...GEAR_UPS.map((u) => 'gear:' + u.id)];
   // Poison is always buyable, so it only counts as a deal worth flagging when you've run out.
-  const tabHasDeal = (t) => t === 'up' ? GUNS.some((g) => save.owned[g.id] && GUN_UPS.some((u) => { const l = gunLvl(g, u.id); return l < u.max && save.money >= gunUpCost(g, u, l); }))
-    : keysFor(t).some((k) => entry(k).can && (k !== 'gear:poison' || save.poison === 0));
+  const tabHasDeal = (t) => keysFor(t).some((k) => entry(k).can && (k !== 'gear:poison' || save.poison === 0));
+  // What's worth flagging outside the shop: guns, upgrades and gear you can afford (poison is always buyable).
+  const offers = () => [...keysFor('gun'), ...keysFor('up'), ...GEAR_UPS.map((u) => 'gear:' + u.id)].filter((k) => entry(k).can);
+  const offerKey = (k) => { const e = entry(k); return e.max ? `${k}:${e.lvl}` : k; };
+  const ack = () => { for (const k of offers()) seen.add(offerKey(k)); };
 
   function render() {
     $('sMoney').textContent = `$${save.money}`;
@@ -4156,7 +4171,7 @@ function createShop(save, persist, onChange, guns) {
     $('sGuns').innerHTML = GUNS.map((g) => `<button class="chip${g.id === sel ? ' on' : ''}" data-gun="${g.id}" ${save.owned[g.id] ? '' : 'disabled'}>
       <img src="${art('gun:' + g.id)}" alt="">${g.short}</button>`).join('');
     $('sTiles').innerHTML = keysFor(tab).map((k) => {
-      const e = entry(k), price = e.done ? (k.startsWith('gun') ? 'OWNED' : k === 'gear:poison' ? 'FULL' : 'MAX') : e.locked ? 'Buy gun first' : `$${e.cost}`;
+      const e = entry(k), price = e.done ? (k.startsWith('gun') ? 'OWNED' : k === 'gear:poison' ? 'FULL' : 'MAX') : `$${e.cost}`;
       return `<button class="tile${k === item ? ' on' : ''}${e.can ? ' can' : ''}${e.done ? ' done' : ''}${k === popKey ? ' pop' : ''}" data-item="${k}">
         <img src="${art(k)}" alt=""><span class="tn">${e.name}</span>${e.max ? pips(e.lvl, e.max) : ''}${k === 'gear:poison' ? `<span class="tq">You have ${save.poison}</span>` : ''}<span class="tp">${price}</span></button>`;
     }).join('');
@@ -4164,11 +4179,11 @@ function createShop(save, persist, onChange, guns) {
     const e = entry(item), isGun = item.startsWith('gun');
     view.canvas.classList.toggle('hidden', !isGun); $('svIcon').classList.toggle('hidden', isGun);
     if (isGun) view.show(item); else $('svIcon').src = art(item);
-    $('svInfo').innerHTML = `<div class="gt">${e.name}${item.startsWith('up') ? ` <span class="for">· ${gun().name}</span>` : ''}</div>
+    $('svInfo').innerHTML = `<div class="gt">${e.name}${item.startsWith('up') ? ' <span class="for">· every gun</span>' : ''}</div>
       <div class="cb">${e.desc}</div>${e.max ? pips(e.lvl, e.max) : ''}<div class="stats">${stats(item)}</div>`;
     const owned = isGun && e.done;
     const label = owned ? 'Upgrade this gun' : item === 'gear:poison' ? (e.done ? 'Carrying the most you can' : `Buy ${POISON.pack} · $${e.cost}`)
-      : e.done ? 'Maxed out' : e.locked ? 'Buy the gun first' : `Buy · $${e.cost}`;
+      : e.done ? 'Maxed out' : `Buy · $${e.cost}`;
     $('svBuy').innerHTML = `<button class="big buy${owned ? ' alt' : ''}" data-act="${owned ? 'goup' : 'buy'}" ${owned || e.can ? '' : 'disabled'}>${label}</button>`;
   }
 
@@ -4180,7 +4195,7 @@ function createShop(save, persist, onChange, guns) {
     const [kind, id] = item.split(':'), e = entry(item);
     if (!e.can) return;
     if (kind === 'gun') pay(e.cost, () => { save.owned[id] = true; });
-    else if (kind === 'up') pay(e.cost, () => { (save.gunUp[sel] ||= {})[id] = e.lvl + 1; });
+    else if (kind === 'up') pay(e.cost, () => { save.nailUp[id] = e.lvl + 1; });
     else if (item === 'gear:poison') pay(e.cost, () => { save.poison = Math.min(POISON.carry, save.poison + POISON.pack); });
     else pay(e.cost, () => { save.up[id] = e.lvl + 1; });
   }
@@ -4203,13 +4218,23 @@ function createShop(save, persist, onChange, guns) {
     // focus: a shop key to open on (its tab and tile) instead of the current gun.
     open(gunId, focus) {
       if (gunId) sel = gunId;
+      if (focus?.startsWith('gun:')) sel = focus.slice(4);
       tab = focus ? focus.split(':')[0] : 'gun'; item = focus || 'gun:' + sel;
-      render(); $('shopPanel').classList.remove('hidden'); view.start();
+      if (tab === 'up' && !save.owned[sel]) sel = GUNS.find((g) => save.owned[g.id]).id;
+      ack(); render(); $('shopPanel').classList.remove('hidden'); view.start();
     },
-    close() { $('shopPanel').classList.add('hidden'); view.stop(); },
+    close() { ack(); $('shopPanel').classList.add('hidden'); view.stop(); },
     get isOpen() { return !$('shopPanel').classList.contains('hidden'); },
-    // True when there is anything the player could buy right now.
-    affordable() { return ['gun', 'up', 'gear'].some(tabHasDeal); },
+    // Offers that became affordable since you last opened the shop: flagged once a session, not every time you can pay.
+    fresh() { return offers().filter((k) => !seen.has(offerKey(k))); },
+    // The thing to save up for: the next gun, then the cheapest upgrade left. { key, name, cost, can } or null.
+    nextGoal() {
+      const g = GUNS.find((x) => !save.owned[x.id]);
+      const key = g ? 'gun:' + g.id : keysFor('up').filter((k) => !entry(k).done).sort((a, b) => entry(a).cost - entry(b).cost)[0];
+      if (!key) return null;
+      const e = entry(key);
+      return { key, name: e.name, cost: e.cost, can: e.can };
+    },
   };
 }
 
@@ -5128,7 +5153,7 @@ for (const img of document.querySelectorAll('[data-art]')) img.src = UI_ART[img.
 // ---------- save ----------
 const SAVE_KEY = 'pest-proto-v2';
 function loadSave() {
-  const d = { money: 0, owned: { nail: true }, gunUp: {}, up: {}, cleared: {}, bestWave: 0, poison: POISON.start };
+  const d = { money: 0, owned: { nail: true }, nailUp: {}, up: {}, cleared: {}, bestWave: 0, poison: POISON.start };
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (s) Object.assign(d, s);
@@ -5145,8 +5170,20 @@ function loadSave() {
   // The Rivet Launcher was pulled from the shop: give back what it and its upgrades cost.
   if (d.owned.rivet) {
     let refund = 1800;
-    for (const [id, base] of [['mag', 90], ['rate', 120], ['multi', 250], ['heat', 300], ['pierce', 160]]) for (let l = 0; l < (d.gunUp.rivet?.[id] || 0); l++) refund += Math.round(base * 2.2 * 1.6 ** l);
-    d.money += refund; delete d.owned.rivet; delete d.gunUp.rivet;
+    for (const [id, base] of [['mag', 90], ['rate', 120], ['multi', 250], ['heat', 300], ['pierce', 160]]) for (let l = 0; l < (d.gunUp?.rivet?.[id] || 0); l++) refund += Math.round(base * 2.2 * 1.6 ** l);
+    d.money += refund; delete d.owned.rivet; if (d.gunUp) delete d.gunUp.rivet;
+  }
+  // Upgrades used to be bought per gun: each now keeps the best gun's level for free, and the other copies are refunded.
+  if (d.gunUp) {
+    const mul = { nail: 1, scatter: 1.5, mini: 3 }, base = { mag: 90, rate: 120, multi: 250, heat: 300, pierce: 160 };
+    const paid = (gid, id, l) => { let c = 0; for (let k = 0; k < l; k++) c += Math.round(base[id] * (mul[gid] || 1) * 1.6 ** k); return c; };
+    for (const u of GUN_UPS) {
+      const have = Object.entries(d.gunUp).map(([gid, ups]) => [gid, ups[u.id] || 0]).sort((a, b) => b[1] - a[1]);
+      const keep = Math.min(u.max, have[0]?.[1] || 0);
+      d.nailUp[u.id] = Math.max(d.nailUp[u.id] || 0, keep);
+      have.forEach(([gid, l], k) => { d.money += paid(gid, u.id, l) - (k ? 0 : paid(gid, u.id, keep)); });
+    }
+    delete d.gunUp;
   }
   return d;
 }
@@ -5225,12 +5262,12 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
   if (toxic) {
     fx.burst(x, y + 0.3, z, 6, 0.25, 1, 0.6, 2.5, -1);
     // Poison pays at your streak's rate but doesn't build the streak, chains or surges: shooting does that.
-    if (run) { run.kills++; run.poisoned++; if (run.kind !== 'stress') earn(streak.mult); }
+    if (run) { run.kills++; run.poisoned++; if (run.kind !== 'stress') earn(streak.cash); }
   } else if (run) {
     run.kills++; surges.kill();
     const mult = streak.kill();
     multi.kill(); sfx.killTick(streak.count); killMarker();
-    if (run.kind !== 'stress') earn(gold ? GOLD.pay * mult : kind ? BITER.pay * mult : mult);
+    if (run.kind !== 'stress') earn(gold ? GOLD.pay * mult : kind ? BITER.pay * mult : streak.cash);
     if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); hitMarker(); }
     if (gold) {
       run.golds++; arsenal.frenzy = GOLD.frenzy;
@@ -5301,13 +5338,13 @@ function summonKing() {
 }
 
 waves.onCrush = (n) => {
-  const bonus = n * WAVE.pay * streak.mult;
+  const bonus = n * WAVE.pay * streak.cash;
   if (run.kind !== 'stress') earn(bonus);
   sfx.crush();
 };
 
 // ---------- runs ----------
-const statsOf = (g) => gunStats(g, save.gunUp[g.id] || {});
+const statsOf = (g) => gunStats(g, save.nailUp);
 const ownedGuns = () => GUNS.filter((g) => save.owned[g.id]);
 const maxHp = () => gearStats(save.up).hp;
 
@@ -5344,7 +5381,7 @@ function startRun(kind, idx) {
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
   fx.clear(); gfx.clear(); gas.clear(); poison.clear(); arsenal.reset(); tally.clear(); streak.reset(); multi.reset(); night.reset();
-  rats.escaped = 0; shopReady = false; biter.reset(); onyou.clear();
+  rats.escaped = 0; biter.reset(); onyou.clear();
   if (king) king.remove();
   if (kind === 'survival' || kind === 'boss') ensureKing();
   sprayCd = 0;
@@ -5395,6 +5432,7 @@ function endRun(win) {
     (run.poisoned ? `<div><b>${run.poisoned}</b> poisoned</div>` : '') +
     (run.kingsSlain ? `<div><b>${run.kingsSlain}</b> Rat King${run.kingsSlain > 1 ? 's' : ''} slain</div>` : '') +
     (pay ? `<div><b>$${pay}</b> job pay</div>` : '') + `<div><b>$${total}</b> earned</div>`;
+  renderNext();
   $('result').classList.remove('hidden');
 }
 
@@ -5562,7 +5600,7 @@ function openShop() {
 }
 function closeShop() {
   shop.close();
-  if (mode === 'shop') { mode = 'play'; lockMouse(); } else renderMenu();
+  if (mode === 'shop') { mode = 'play'; lockMouse(); } else if (mode === 'result') { renderNext(); $('result').classList.remove('hidden'); } else renderMenu();
 }
 $('sClose').addEventListener('click', closeShop);
 $('mShop').addEventListener('click', () => shop.open());
@@ -5673,13 +5711,26 @@ function hud(dt) {
   $('objective').textContent = run.kind === 'contract' ? `${run.spec.name} · Nests ${alive}/${world.nests.length} · Rats ${rats.n}`
     : run.kind === 'survival' ? `Round ${run.wave} · Rats ${rats.n}` : run.kind === 'boss' ? `Rat King · Rats ${rats.n}` : `Stress test · ${rats.n} rats`;
   $('moneyN').textContent = `$${save.money}`;
-  // Nudge toward the shop the moment something becomes affordable.
-  const ready = run.kind !== 'stress' && shop.affordable();
-  if (ready && !shopReady) sfx.shopReady();
-  shopReady = ready;
+  // A quiet flag for each thing that's newly affordable; only a new gun gets the chime.
+  const fresh = run.kind === 'stress' ? [] : shop.fresh(), gun = fresh.find((k) => k.startsWith('gun:'));
+  if (gun && gun !== chimed) { sfx.shopReady(); chimed = gun; }
+  const ready = fresh.length > 0;
+  $('shopReadyT').textContent = gun ? 'New gun ready' : 'Upgrade ready';
   $('shopReady').classList.toggle('hidden', !ready); $('btnShop').classList.toggle('ready', ready || shopNudge > 0);
 }
-let shopReady = false;
+let chimed = null;
+
+// Results screen: one line toward the next thing worth buying, which opens the shop on it.
+function renderNext() {
+  const goal = run.kind === 'stress' ? null : shop.nextGoal(), el = $('rNext');
+  el.classList.toggle('hidden', !goal);
+  if (!goal) return;
+  el.classList.toggle('can', goal.can);
+  el.style.setProperty('--p', `${Math.min(100, (100 * save.money) / goal.cost).toFixed(1)}%`);
+  el.innerHTML = goal.can ? `<b>${goal.name}</b> · ready to buy` : `Next: <b>${goal.name}</b> · $${save.money} / $${goal.cost}`;
+  el.dataset.key = goal.key;
+}
+$('rNext').addEventListener('click', (e) => { $('result').classList.add('hidden'); shop.open(null, e.currentTarget.dataset.key); });
 
 
 // ---------- menu ----------

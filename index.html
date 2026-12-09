@@ -49,18 +49,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .iconbtn { position: absolute; top: 10px; right: 12px; width: 38px; height: 38px; border-radius: 8px; border: 0; background: var(--slot); font-weight: 800; }
 #toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%) translateY(-8px); opacity: 0; transition: all 0.25s; padding: 9px 18px; border-radius: 10px; background: rgba(0, 0, 0, 0.7); font-weight: 800; font-size: 16px; text-align: center; max-width: calc(100vw - 32px); }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-#crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; --gap: 7px; }
-#crosshair.aim { --gap: 4px; }
-#crosshair i { position: absolute; background: #fff; box-shadow: 0 0 2px rgba(0,0,0,0.9); transition: transform 0.08s; }
-#crosshair i:nth-child(1) { width: 2px; height: 8px; left: -1px; top: calc(-8px - var(--gap)); }
-#crosshair i:nth-child(2) { width: 2px; height: 8px; left: -1px; top: var(--gap); }
-#crosshair i:nth-child(3) { width: 8px; height: 2px; top: -1px; left: calc(-8px - var(--gap)); }
-#crosshair i:nth-child(4) { width: 8px; height: 2px; top: -1px; left: var(--gap); }
-#crosshair b { position: absolute; width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; background: #fff; }
-#crosshair.hit i { background: #ff3b3b; }
-#crosshair::after { content: '✕'; position: absolute; left: -9px; top: -13px; width: 18px; text-align: center; font: 900 20px Montserrat, sans-serif; color: #ff3030; text-shadow: 0 0 3px #000; opacity: 0; }
-#crosshair.kill::after { animation: killX 0.22s ease-out; }
-@keyframes killX { 0% { opacity: 1; transform: scale(1.6); } 100% { opacity: 0; transform: scale(1); } }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+#crosshair .reticle { position: absolute; left: -60px; top: -60px; overflow: visible; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9)); }
 /* Multi-kill callout: under the objective, clear of the crosshair. */
 #callout { position: absolute; top: 108px; left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity 0.25s; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: 0 2px 4px #000, 0 0 10px rgba(255, 120, 0, 0.6); }
 #callout.show { opacity: 1; }
@@ -288,7 +278,7 @@ body.touch #btnSkip { padding: 9px 16px; }
   <div id="callout"></div>
   <button id="btnAuto" class="hidden">AUTO ROUNDS<span class="desk"> (T)</span></button>
   <div id="break" class="hidden"><span>Break · next round in <b id="breakT">30</b>s</span><button id="btnSkip">Skip<span class="desk"> (N)</span></button></div>
-  <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="crosshair"></div>
   <div id="bar"><div id="hotbar"></div>
     <button id="spray"><span class="num">Q</span><span class="dot" style="background:#7dff6a"></span><span class="nm"><span class="desk">Exterminator Spray</span><span class="mob">SPRAY</span></span><div id="sprayCd"></div><div id="sprayT"></div></button>
   </div>
@@ -3115,6 +3105,97 @@ class Night {
   reset() { for (const l of this.lamps) { l.intensity = 0; l.userData.lamp = null; } }
 }
 
+// ---- reticle.js ----
+// The crosshair, drawn as SVG: four nail tips at the gun's real spread, a magazine ring round them, and a lock-on
+// when a rat is under it. Its colour follows the streak multiplier; Frenzy turns it gold and spins it.
+const NS = 'http://www.w3.org/2000/svg';
+const TINT = ['#ffffff', '#fff07a', '#ffc23a', '#ff7a3a', '#ff4fd8'];
+const LOCK = '#ff4040', NEST = '#ff9a2a', FRENZY_TINT = '#ffd84a';
+const RING = 24, ARC = 2 * Math.PI * RING;
+
+const el = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent?.appendChild(e);
+  return e;
+};
+
+class Reticle {
+  constructor(host) {
+    host.innerHTML = '';
+    const svg = this.svg = el('svg', { viewBox: '-60 -60 120 120', width: 120, height: 120, class: 'reticle' }, host);
+    const shadow = { stroke: '#000', 'stroke-opacity': 0.55, 'stroke-width': 1 };
+    this.ringBg = el('circle', { r: RING, fill: 'none', stroke: '#000', 'stroke-opacity': 0.35, 'stroke-width': 3 }, svg);
+    this.ring = el('circle', { r: RING, fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', transform: 'rotate(-90)', 'stroke-dasharray': `${ARC} ${ARC}` }, svg);
+    this.spin = el('g', {}, svg);
+    // Scattergun: the pellet circle. Minigun: three arcs that spin with the barrels.
+    this.cone = el('circle', { r: 10, fill: 'none', 'stroke-width': 1.5, 'stroke-dasharray': '3 4', ...shadow }, this.spin);
+    this.arcs = [0, 1, 2].map((k) => el('path', { d: 'M 0 -14 A 14 14 0 0 1 10.6 -9.1', fill: 'none', 'stroke-width': 2.5, 'stroke-linecap': 'round', transform: `rotate(${k * 120})` }, this.spin));
+    this.nails = [0, 1, 2, 3].map((k) => {
+      const g = el('g', { transform: `rotate(${k * 90})` }, this.spin);
+      // A nail pointing at the centre: head, shank, tip.
+      const n = el('g', {}, g);
+      el('rect', { x: -3.4, y: -2.2, width: 6.8, height: 2.2, rx: 0.8, ...shadow }, n);
+      el('path', { d: 'M -1.2 0 L 1.2 0 L 1.1 8 L 0 11.5 L -1.1 8 Z', ...shadow }, n);
+      return n;
+    });
+    this.dot = el('circle', { r: 1.6, ...shadow }, svg);
+    this.lockRing = el('circle', { r: 5, fill: 'none', 'stroke-width': 1.5, stroke: LOCK, opacity: 0 }, svg);
+    this.x = el('path', { d: 'M -7 -7 L -3 -3 M 7 -7 L 3 -3 M -7 7 L -3 3 M 7 7 L 3 3', stroke: LOCK, 'stroke-width': 2.5, 'stroke-linecap': 'round', opacity: 0 }, svg);
+    this.gap = 8; this.kick = 0; this.killT = 0; this.rot = 0; this.lock = 0; this.spinV = 0; this.time = 0; this.gun = '';
+  }
+
+  hit() { this.kick = Math.min(10, this.kick + 4); }
+  kill() { this.killT = 0.25; this.kick = Math.min(12, this.kick + 3); }
+
+  // s: { gun, spreadPx, aiming, firing, moving, air, onRat, onNest, ammo (0..1), reload (0..1 or -1), mult, frenzy }
+  update(dt, s) {
+    this.time += dt;
+    if (s.gun !== this.gun) {
+      this.gun = s.gun;
+      this.cone.style.display = s.gun === 'scatter' ? '' : 'none';
+      for (const a of this.arcs) a.style.display = s.gun === 'mini' ? '' : 'none';
+    }
+    const k = Math.min(1, dt * 14);
+    // Spread you'd actually get, plus a little bloom from running, jumping and recoil.
+    const want = Math.max(s.aiming ? 4 : 6, s.spreadPx) + (s.moving ? 3 : 0) + (s.air ? 6 : 0) + (s.firing ? 2 : 0);
+    this.gap += (want - this.gap) * k;
+    this.kick = Math.max(0, this.kick - dt * 40);
+    this.lock += ((s.onRat ? 1 : 0) - this.lock) * Math.min(1, dt * 18);
+    const gap = this.gap + this.kick - this.lock * 2;
+
+    const color = s.frenzy > 0 ? FRENZY_TINT : s.onRat ? LOCK : s.onNest ? NEST : TINT[Math.min(TINT.length, s.mult) - 1];
+    // Locked on, the nails twist 45 degrees; Frenzy and the minigun's barrels spin the whole thing.
+    this.spinV += (((s.frenzy > 0 ? 180 : 0) + (s.gun === 'mini' && s.firing ? 720 : 0)) - this.spinV) * Math.min(1, dt * 4);
+    this.rot = (this.rot + this.spinV * dt) % 360;
+    this.spin.setAttribute('transform', `rotate(${this.rot + this.lock * 45})`);
+    for (const n of this.nails) {
+      n.setAttribute('transform', `translate(0 ${-(gap + 11.5)})`);
+      n.setAttribute('fill', color);
+    }
+    this.cone.setAttribute('r', Math.max(6, s.spreadPx));
+    this.cone.setAttribute('stroke', color);
+    for (const a of this.arcs) a.setAttribute('stroke', color);
+    this.dot.setAttribute('fill', color);
+    this.lockRing.setAttribute('opacity', this.lock * 0.9);
+    this.lockRing.setAttribute('r', 7 - this.lock * 2);
+
+    // Magazine ring: what's left, blue while it reloads, pulsing red when nearly empty.
+    const reloading = s.reload >= 0, frac = reloading ? s.reload : s.ammo;
+    const low = !reloading && s.ammo <= 0.25 && s.frenzy <= 0;
+    this.ring.setAttribute('stroke-dashoffset', ARC * (1 - frac));
+    this.ring.setAttribute('stroke', reloading ? '#5ab4ff' : low ? '#ff4040' : color);
+    this.ring.setAttribute('stroke-opacity', low ? 0.55 + 0.45 * Math.sin(this.time * 14) : reloading ? 0.9 : 0.45);
+    const rr = RING + Math.max(0, gap - 8) * 0.5;
+    this.ring.setAttribute('r', rr); this.ringBg.setAttribute('r', rr);
+
+    this.killT = Math.max(0, this.killT - dt);
+    const kt = this.killT / 0.25;
+    this.x.setAttribute('opacity', kt);
+    this.x.setAttribute('transform', `scale(${1 + kt * 0.6})`);
+  }
+}
+
 // ---- main.js ----
 
 const $ = (id) => document.getElementById(id);
@@ -3178,6 +3259,8 @@ fx.wallAt = (x, z) => !world || x < 0 || z < 0 || x > world.W || z > world.D || 
 const tally = new CashTally($('tally'));
 const streak = new Streak($('streak'), sfx);
 const multi = new MultiKill($('callout'), sfx);
+const reticle = new Reticle($('crosshair'));
+let aimOn = 0; // 1: a rat is under the crosshair, 2: a nest
 const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
@@ -3496,14 +3579,15 @@ function computeAim() {
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
   let t = raySolids(world.solids, o.x, o.y, o.z, d.x, d.y, d.z, 300);
   const tr = rats.raycast(world, o.x, o.y, o.z, d.x, d.y, d.z, Math.min(t, 160));
-  if (tr < t) t = tr;
+  aimOn = 0;
+  if (tr < t) { t = tr; aimOn = 1; }
   for (const n of world.nests) {
     if (!n.alive) continue;
     const ex = n.x - o.x, ey = n.y + 0.8 - o.y, ez = n.z - o.z, b = ex * d.x + ey * d.y + ez * d.z;
-    if (b > 0 && b < t && ex * ex + ey * ey + ez * ez - b * b < 1.6) t = b;
+    if (b > 0 && b < t && ex * ex + ey * ey + ez * ez - b * b < 1.6) { t = b; aimOn = 2; }
   }
   aim.set(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t);
-  if (touch) assist(o, d);
+  if (touch && assist(o, d)) aimOn = 1;
 }
 // Phones: snap to the rat closest to the crosshair line, within about 8.5 degrees.
 function assist(o, d) {
@@ -3515,6 +3599,7 @@ function assist(o, d) {
     if (c > best) { best = c; bi = i; }
   }
   if (bi >= 0) aim.set(rats.x[bi], rats.y[bi] + 0.3, rats.z[bi]);
+  return bi >= 0;
 }
 
 // ---------- HUD ----------
@@ -3529,19 +3614,22 @@ function buildHotbar() {
   player.rig.gunAccent.material.color.set(t.color);
   vm.setGun(t.id);
 }
-let hudT = 0, frames = 0, fpsT = 0, fps = 0, hitT = 0;
-function hitMarker() { $('crosshair').classList.add('hit'); hitT = 0.12; }
-// A kill flashes the crosshair into a red X for a moment.
-function killMarker() { const c = $('crosshair'); c.classList.remove('kill'); void c.offsetWidth; c.classList.add('kill'); }
+let hudT = 0, frames = 0, fpsT = 0, fps = 0;
+const hitMarker = () => reticle.hit();
+const killMarker = () => reticle.kill();
 function hud(dt) {
   frames++; fpsT += dt;
   if (fpsT >= 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
   $('hpfill').style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
   $('hurt').style.opacity = Math.min(0.7, rats.biters * 0.08);
-  if (hitT > 0) { hitT -= dt; if (hitT <= 0) $('crosshair').classList.remove('hit'); }
-  $('crosshair').classList.toggle('aim', view.aiming);
   const g = ownedGuns()[toolIdx], st = statsOf(g);
+  const loaded = arsenal.loaded(g, st);
+  reticle.update(dt, {
+    gun: g.id, spreadPx: Math.tan(st.spread) / Math.tan((camera.fov * Math.PI) / 360) * (innerHeight / 2),
+    aiming: view.aiming, firing: lmb || touchFire, moving: player.speedNow > 1, air: !player.grounded, onRat: aimOn === 1, onNest: aimOn === 2,
+    ammo: loaded / st.mag, reload: arsenal.reloadT > 0 ? 1 - arsenal.reloadT / st.reload : -1, mult: streak.mult, frenzy: arsenal.frenzy,
+  });
   $('ammoN').textContent = arsenal.loaded(g, st); $('ammoM').textContent = `/ ${st.mag}`;
   $('ammoNote').textContent = arsenal.reloadT > 0 ? 'RELOADING' : arsenal.loaded(g, st) === 0 ? (touch ? 'Tap to reload' : 'R to reload') : '';
   $('sprayCd').style.height = `${(sprayCd / SPRAY.cooldown) * 100}%`;

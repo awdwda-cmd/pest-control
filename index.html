@@ -436,6 +436,9 @@ const RAT = {
   packMin: 6, orbit: 4.6, lungeRange: 5.5, lungeTime: 0.3, lungeSpeed: 2.4, climbSpeed: 4,
   // Rats round your legs (within crowdRange) each slow you by `wade`, up to maxSlow: a horde bogs you down.
   crowdRange: 2.6, wade: 0.035, maxSlow: 0.65,
+  // Under `company` rats close by, a hunter drifts toward the `min`+ hunters within ~12 studs; front-runners slow to
+  // `wait`, stragglers speed to `hurry`. Within `free` studs of you they just attack.
+  group: { free: 8, min: 3, company: 4, pull: 1.4, lead: 3, wait: 0.55, hurry: 1.25 },
 };
 
 // Kill streak: kills under `gap` seconds apart keep it alive; each count in `tiers` adds 1 to the cash per kill.
@@ -1876,6 +1879,17 @@ class Rats {
     if (fill.length !== cc.length) this._fill = new Int32Array(cc.length);
     const f = this._fill; f.fill(0);
     for (let i = 0; i < n; i++) { const c = this.cell[i]; this.items[cs[c] + f[c]++] = i; }
+    // Hunting rats per coarse block (4 x 4 cells): count, position sums and walking-distance sums, for grouping.
+    const kw = Math.ceil(world.gw / 4), kd = Math.ceil(world.gd / 4);
+    if (!this.kn || this.kn.length !== kw * kd) { this.kn = new Float32Array(kw * kd); this.kx = new Float32Array(kw * kd); this.kz = new Float32Array(kw * kd); this.kp = new Float32Array(kw * kd); }
+    this.kw = kw; this.kd = kd;
+    this.kn.fill(0); this.kx.fill(0); this.kz.fill(0); this.kp.fill(0);
+    for (let i = 0; i < n; i++) {
+      const c = this.cell[i];
+      if (this.state[i] !== HUNT || this.gold[i] || world.dist[c] >= 1e8) continue;
+      const k = (((c / world.gw) | 0) >> 2) * kw + ((c % world.gw) >> 2);
+      this.kn[k]++; this.kx[k] += this.x[i]; this.kz[k] += this.z[i]; this.kp[k] += world.dist[c];
+    }
   }
 
   // Calls fn(i) for every living rat whose cell overlaps the square around (x,z).
@@ -1904,6 +1918,42 @@ class Rats {
       }
     }
     return Infinity;
+  }
+
+  // A lonely rat turns toward the hunters around it; one ahead of them eases off, one behind hurries, so they
+  // arrive in clumps. Returns true with the new velocity in (fvx, fvz).
+  flock(c, ci, cj, x, z, dvx, dvz, sp, counted, world) {
+    const G = RAT.group, kw = this.kw, kd = this.kd, ki = ci >> 2, kj = cj >> 2;
+    const own = kj * kw + ki;
+    let gn = 0, sd = 0, top = -1, topN = 0;
+    for (let b = Math.max(0, kj - 1); b <= Math.min(kd - 1, kj + 1); b++) {
+      for (let a = Math.max(0, ki - 1); a <= Math.min(kw - 1, ki + 1); a++) {
+        const k = b * kw + a, kn = this.kn[k] - (counted && k === own ? 1 : 0);
+        gn += kn; sd += this.kp[k];
+        if (kn > topN) { topN = kn; top = k; }
+      }
+    }
+    if (counted) sd -= world.dist[c];
+    if (gn < G.min) return false;
+    const cc = this.cellCount, gw = world.gw;
+    let close = -1;
+    for (let b = Math.max(0, cj - 1); b <= Math.min(world.gd - 1, cj + 1); b++) for (let a = Math.max(0, ci - 1); a <= Math.min(gw - 1, ci + 1); a++) close += cc[b * gw + a];
+    // Head for the busiest bunch nearby (not the average of two, which can be empty street), and only across open ground.
+    let pull = 0, mx = 0, mz = 0, ml = 1;
+    if (close < G.company && topN > 0) {
+      const self = counted && top === own;
+      mx = (this.kx[top] - (self ? x : 0)) / topN - x; mz = (this.kz[top] - (self ? z : 0)) / topN - z; ml = Math.hypot(mx, mz) + 1e-4;
+      let open = true;
+      for (let t = 2; t < ml && open; t += 2) open = !world.blocked[world.cellOf(x + (mx / ml) * t, z + (mz / ml) * t)];
+      if (open) pull = (1 - close / G.company) * Math.min(1, ml / 4) * G.pull;
+    }
+    let ux = dvx / sp + (mx / ml) * pull, uz = dvz / sp + (mz / ml) * pull;
+    const ul = Math.hypot(ux, uz) + 1e-4;
+    // Positive: this rat is that many studs nearer you (by walking distance) than its bunch.
+    const ahead = (sd / gn - world.dist[c]) * CELL;
+    const pace = world.dist[c] >= 1e8 ? 1 : ahead > G.lead ? G.wait : ahead < -G.lead ? G.hurry : 1;
+    this.fvx = (ux / ul) * sp * pace; this.fvz = (uz / ul) * sp * pace;
+    return true;
   }
 
   update(dt, world, player, time) {
@@ -1935,6 +1985,7 @@ class Rats {
       const ci = c % gw, cj = (c / gw) | 0;
       const dpx = px - x, dpz = pz - z, d2p = dpx * dpx + dpz * dpz;
       let st = this.state[i];
+      const counted = st === HUNT && !this.gold[i] && world.dist[c] < 1e8;
       if (this.gold[i]) {
         if ((this.life[i] -= dt) <= 0) { this.dead[i] = 1; this.escaped++; continue; }
         st = FLEE; this.timer[i] = 1; this.golds.push(i);
@@ -2018,6 +2069,7 @@ class Rats {
             dvx = this.vx[i] = tx * sp * RAT.lungeSpeed; dvz = this.vz[i] = tz * sp * RAT.lungeSpeed;
           }
         } else { dvx = world.dirX[c] * sp; dvz = world.dirZ[c] * sp; }
+        if (!bait && this.lunge[i] <= 0 && d > RAT.group.free && this.flock(c, ci, cj, x, z, dvx, dvz, sp, counted, world)) { dvx = this.fvx; dvz = this.fvz; }
         // Scurry like a real rat: dash off at a slant, freeze, dash again. Each rat keeps its own beat; one
         // scrambling up something keeps going, or a freeze drops it back off a car or barricade.
         if (this.lunge[i] <= 0 && this.pitch[i] < 0.5) {

@@ -348,7 +348,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // ---- config.js ----
 // Studs and seconds throughout, using Roblox's default Humanoid and Workspace values.
-const ROBLOX = { walkSpeed: 16, sprintSpeed: 23, jumpPower: 50, gravity: 196.2, stepUp: 1.2, radius: 0.95 };
+const ROBLOX = { walkSpeed: 16, sprintSpeed: 23, jumpPower: 50, gravity: 196.2, stepUp: 1.2, mantle: 2.3, radius: 0.95 };
 
 const CELL = 2;
 const WALL_H = 200;
@@ -363,6 +363,8 @@ const RAT = {
   biteRange: 1.7, biteDps: 1.45, maxBiters: 12,
   aggroRange: 22, noiseRange: 30,
   sepChecks: 8, sepDist: 0.85,
+  // Up close: under packMin rats near you they circle and dart in to bite; at packMin they all rush.
+  packMin: 6, orbit: 4.6, lungeRange: 5.5, lungeTime: 0.3, lungeSpeed: 2.4, climbSpeed: 4,
 };
 
 // Kill streak: kills under `gap` seconds apart keep it alive; each count in `tiers` adds 1 to the cash per kill.
@@ -409,15 +411,15 @@ const SPRAY = { cooldown: 25, radius: 8, duration: 9, range: 28 };
 // charge in a straight line; below form × disperse the pack breaks up. Then a `rest`-second break (skippable).
 const WAVE = { form: [30, 50, 80, 110], survivalForm: 70, disperse: 0.5, rest: 30, regroup: 12, gatherDist: 32, gatherMax: 6, joinRange: 70, speed: 21, height: 4.2 };
 
-// Each job is one city block closed off at both ends. trash = how much garbage is piled on the sidewalks (0..1).
+// Each job is one city block closed off at both ends, with a dead-end side street off it (see world.js). trash = how much garbage is piled on the sidewalks (0..1).
 const CONTRACTS = [
-  { id: 'side', name: 'Side Street', blurb: 'A quiet block. A few manholes are crawling.', length: 130, nests: 3, nestHp: 14, preRats: 60, budget: 160, cap: 150, spawnRate: 1.2, pay: 150, trash: 0.3, alleys: 0.15 },
-  { id: 'deli', name: 'Deli Row', blurb: 'Every alley behind the shops is infested.', length: 170, nests: 5, nestHp: 18, preRats: 180, budget: 520, cap: 350, spawnRate: 2.5, pay: 400, trash: 0.5, alleys: 0.35 },
-  { id: 'subway', name: 'Subway Exit', blurb: 'They are coming up out of the tunnels.', length: 220, nests: 7, nestHp: 22, preRats: 320, budget: 1200, cap: 650, spawnRate: 4, pay: 1000, trash: 0.5, alleys: 0.3, subway: 2 },
-  { id: 'strike', name: 'Garbage Strike', blurb: 'Three weeks of trash. The biggest infestation in the city.', length: 280, nests: 10, nestHp: 26, preRats: 520, budget: 3000, cap: 1000, spawnRate: 8, pay: 2500, trash: 1, alleys: 0.35, subway: 1 },
+  { id: 'side', name: 'Side Street', blurb: 'A quiet block. A few manholes are crawling.', length: 180, nests: 3, nestHp: 14, preRats: 60, budget: 160, cap: 150, spawnRate: 1.2, pay: 150, trash: 0.3, alleys: 0.15 },
+  { id: 'deli', name: 'Deli Row', blurb: 'Every alley behind the shops is infested.', length: 230, nests: 6, nestHp: 18, preRats: 180, budget: 520, cap: 350, spawnRate: 2.5, pay: 400, trash: 0.5, alleys: 0.35 },
+  { id: 'subway', name: 'Subway Exit', blurb: 'They are coming up out of the tunnels.', length: 290, nests: 8, nestHp: 22, preRats: 320, budget: 1200, cap: 650, spawnRate: 4, pay: 1000, trash: 0.5, alleys: 0.3, subway: 2 },
+  { id: 'strike', name: 'Garbage Strike', blurb: 'Three weeks of trash. The biggest infestation in the city.', length: 360, nests: 11, nestHp: 26, preRats: 520, budget: 3000, cap: 1000, spawnRate: 8, pay: 2500, trash: 1, alleys: 0.35, subway: 1 },
 ];
 
-const SURVIVAL = { id: 'survival', name: 'Survival', length: 170, nests: 8, nestHp: Infinity, preRats: 0, budget: Infinity, cap: 1000, spawnRate: 0, pay: 0, trash: 0.6, alleys: 0.3, subway: 1 };
+const SURVIVAL = { id: 'survival', name: 'Survival', length: 240, nests: 8, nestHp: Infinity, preRats: 0, budget: Infinity, cap: 1000, spawnRate: 0, pay: 0, trash: 0.6, alleys: 0.3, subway: 1 };
 const STRESS = { id: 'stress', name: 'Stress test', length: 220, nests: 6, nestHp: Infinity, preRats: 0, budget: 0, cap: 1000, spawnRate: 0, pay: 0, trash: 0.5, alleys: 0.3 };
 
 // ---- models-data.js ----
@@ -558,7 +560,34 @@ function fit(parts, f) {
     p.geo.userData.shared = true; p.mat.userData.shared = true;
   }
   size = turn ? new THREE.Vector3(size.z, size.y, size.x) : size;
-  return { parts, size: size.multiplyScalar(s) };
+  size.multiplyScalar(s);
+  return { parts, size, profile: profile(parts, size.z) };
+}
+
+// Top height in PROFILE_BINS slices front to back (-z to +z), so a car collides as hood, cabin and trunk.
+// Low-poly roofs are long triangles with no vertex mid-roof, so each slice clips the triangles, not the vertices.
+const PROFILE_BINS = 8;
+function profile(parts, len) {
+  const top = new Array(PROFILE_BINS).fill(0), w = len / PROFILE_BINS;
+  const v = [[0, 0], [0, 0], [0, 0]];
+  for (const p of parts) {
+    const a = p.geo.attributes.position;
+    for (let t = 0; t + 2 < a.count; t += 3) {
+      for (let k = 0; k < 3; k++) { v[k][0] = a.getZ(t + k) + len / 2; v[k][1] = a.getY(t + k); }
+      const z0 = Math.min(v[0][0], v[1][0], v[2][0]), z1 = Math.max(v[0][0], v[1][0], v[2][0]);
+      for (let b = Math.max(0, Math.floor(z0 / w)); b <= Math.min(PROFILE_BINS - 1, Math.floor(z1 / w)); b++) {
+        const s0 = b * w, s1 = s0 + w;
+        let y = 0;
+        for (let k = 0; k < 3; k++) {
+          const [za, ya] = v[k], [zb, yb] = v[(k + 1) % 3];
+          if (za >= s0 && za <= s1) y = Math.max(y, ya);
+          for (const s of [s0, s1]) if ((za - s) * (zb - s) < 0) y = Math.max(y, ya + (yb - ya) * (s - za) / (zb - za));
+        }
+        top[b] = Math.max(top[b], y);
+      }
+    }
+  }
+  return top;
 }
 
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
@@ -618,6 +647,10 @@ function box(x0, y0, z0, x1, y1, z1, hex) {
 
 // Street cross-section (x, studs): buildings | sidewalk | road | sidewalk | buildings.
 const BL = 12, SWL = 22, SWR = 62, BR = 72, W = 84, CURB = 0.5, EXT = 130;
+// The dead-end side street off the right side: road and sidewalk widths, and how far it runs past the main block.
+const SIDE = { len: 110, road: 22, walk: 6 };
+// The street lamp model's pole and head sit this far along its arm from the model's centre (measured).
+const LAMP = { pole: -1.43, head: 1.8, y: 14.8 };
 
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
 function tex(cv, repeat = true) {
@@ -653,28 +686,41 @@ const STYLES = [
   { brick: '#7a7b7e', mortar: '#a9aaad', trim: 0xd9d9d4, body: 0x6c6d70 },
   { brick: '#a2553c', mortar: '#cdb9a6', trim: 0xe6dcc6, body: 0x8d4a35 },
 ];
-// One floor bay: 8 studs wide, 10 tall, brick with a window.
+// Four bays by three floors (32 x 30 studs) of brick and windows, plus a glow map that lights about a third of them.
 function facadeTex(st, R) {
-  const [c, g] = canvas(128, 160);
-  g.fillStyle = st.mortar; g.fillRect(0, 0, 128, 160);
-  for (let y = 0; y < 160; y += 6) {
+  const [c, g] = canvas(512, 480), [gc, gg] = canvas(512, 480);
+  g.fillStyle = st.mortar; g.fillRect(0, 0, 512, 480);
+  gg.fillStyle = '#000'; gg.fillRect(0, 0, 512, 480);
+  for (let y = 0; y < 480; y += 6) {
     const off = (y / 6) % 2 ? 0 : 10;
-    for (let x = -off; x < 128; x += 20) { g.fillStyle = shadeOf(st.brick, 0.85 + R() * 0.3); g.fillRect(x + 1, y + 1, 18, 4.5); }
+    for (let x = -off; x < 512; x += 20) { g.fillStyle = shadeOf(st.brick, 0.85 + R() * 0.3); g.fillRect(x + 1, y + 1, 18, 4.5); }
   }
-  g.fillStyle = shadeOf(st.brick, 1.35); g.fillRect(36, 28, 56, 8);
-  g.fillStyle = '#e8e2d4'; g.fillRect(38, 36, 52, 86);
-  g.fillStyle = '#1c2633'; g.fillRect(42, 40, 44, 78);
-  const grd = g.createLinearGradient(42, 40, 86, 118); grd.addColorStop(0, 'rgba(160,190,220,0.35)'); grd.addColorStop(0.5, 'rgba(40,55,75,0)'); grd.addColorStop(1, 'rgba(120,150,180,0.2)');
-  g.fillStyle = grd; g.fillRect(42, 40, 44, 78);
-  g.fillStyle = '#e8e2d4'; g.fillRect(42, 76, 44, 4); g.fillRect(62, 40, 4, 78);
-  g.fillStyle = shadeOf(st.brick, 1.3); g.fillRect(34, 122, 60, 6);
-  return tex(c);
+  for (let fy = 0; fy < 3; fy++) for (let bx = 0; bx < 4; bx++) {
+    const ox = bx * 128, oy = fy * 160;
+    g.fillStyle = shadeOf(st.brick, 1.35); g.fillRect(ox + 36, oy + 28, 56, 8);
+    g.fillStyle = '#e8e2d4'; g.fillRect(ox + 38, oy + 36, 52, 86);
+    const lit = R() < 0.34, warm = R() < 0.8;
+    g.fillStyle = lit ? (warm ? '#f2c27a' : '#8fb4e8') : '#1c2633'; g.fillRect(ox + 42, oy + 40, 44, 78);
+    if (lit) {
+      gg.fillStyle = warm ? '#ffbf6a' : '#7ea6ff'; gg.fillRect(ox + 42, oy + 40, 44, 78);
+      // A drawn blind or curtain so the lit ones aren't all the same.
+      const blind = R() * 50;
+      g.fillStyle = gg.fillStyle = 'rgba(40,24,12,0.75)'; g.fillRect(ox + 42, oy + 40, 44, blind); gg.fillRect(ox + 42, oy + 40, 44, blind);
+    } else {
+      const grd = g.createLinearGradient(ox + 42, oy + 40, ox + 86, oy + 118); grd.addColorStop(0, 'rgba(160,190,220,0.35)'); grd.addColorStop(0.5, 'rgba(40,55,75,0)'); grd.addColorStop(1, 'rgba(120,150,180,0.2)');
+      g.fillStyle = grd; g.fillRect(ox + 42, oy + 40, 44, 78);
+    }
+    g.fillStyle = '#e8e2d4'; g.fillRect(ox + 42, oy + 76, 44, 4); g.fillRect(ox + 62, oy + 40, 4, 78);
+    gg.fillStyle = '#000'; gg.fillRect(ox + 42, oy + 76, 44, 4); gg.fillRect(ox + 62, oy + 40, 4, 78);
+    g.fillStyle = shadeOf(st.brick, 1.3); g.fillRect(ox + 34, oy + 122, 60, 6);
+  }
+  return { map: tex(c), glow: tex(gc) };
 }
 const SHOPS = ['DELI', 'PIZZA', 'LAUNDROMAT', 'BODEGA', 'NAILS', 'PHARMACY', 'BAGELS', 'HARDWARE', 'DRY CLEANERS', 'CHINESE FOOD', 'LIQUORS', 'COFFEE', 'GROCERY', 'TATTOO', '99¢ STORE', 'BARBER'];
 const SIGN = ['#b3261e', '#1f5aa6', '#1e7a3c', '#d9a21b', '#5b2a86', '#222222', '#c4561d', '#0f6e6e'];
 // 16 storefronts in one atlas: each cell is a sign band over glass (or a pulled-down gate).
 function shopAtlas(R) {
-  const [c, g] = canvas(1024, 1024);
+  const [c, g] = canvas(1024, 1024), closed = [];
   for (let k = 0; k < 16; k++) {
     const x0 = (k % 2) * 512, y0 = Math.floor(k / 2) * 128;
     g.fillStyle = '#2b2622'; g.fillRect(x0, y0, 512, 128);
@@ -686,6 +732,7 @@ function shopAtlas(R) {
       for (let y = 42; y < 126; y += 4) { g.fillStyle = y % 8 ? '#8d9196' : '#6f7378'; g.fillRect(x0 + 10, y0 + y, 492, 4); }
       g.fillStyle = 'rgba(30,30,30,0.5)'; g.fillRect(x0 + 10, y0 + 120, 492, 6);
       g.fillStyle = '#d2362b'; g.font = 'bold 14px Arial'; g.fillText('CLOSED', x0 + 256, y0 + 84);
+      closed.push(k);
     } else {
       const glow = g.createLinearGradient(0, y0 + 42, 0, y0 + 126);
       glow.addColorStop(0, '#3d4a55'); glow.addColorStop(1, '#a08a62');
@@ -696,6 +743,22 @@ function shopAtlas(R) {
       g.fillStyle = 'rgba(200,220,240,0.25)'; g.fillRect(x0 + 232, y0 + 56, 48, 64);
     }
   }
+  // At night the signs glow, and so do the open shops' windows.
+  const [gc, gg] = canvas(1024, 1024);
+  gg.fillStyle = '#000'; gg.fillRect(0, 0, 1024, 1024);
+  for (let k = 0; k < 16; k++) {
+    const x0 = (k % 2) * 512, y0 = Math.floor(k / 2) * 128;
+    gg.drawImage(c, x0, y0, 512, 40, x0, y0, 512, 40);
+    if (!closed.includes(k)) gg.drawImage(c, x0, y0 + 42, 512, 84, x0, y0 + 42, 512, 84);
+  }
+  return { map: tex(c, false), glow: tex(gc, false) };
+}
+
+function radialTex() {
+  const [c, g] = canvas(64, 64);
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, '#fff'); grd.addColorStop(0.35, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
   return tex(c, false);
 }
 
@@ -710,6 +773,18 @@ function facadePlane(x, z0, z1, y0, y1, facesPlus, su, sv, uvRect) {
   for (let i = 0; i < uv.count; i++) {
     if (uvRect) uv.setXY(i, uvRect[0] + uv.getX(i) * uvRect[2], uvRect[1] + uv.getY(i) * uvRect[3]);
     else uv.setXY(i, uv.getX(i) * (z1 - z0) / su, uv.getY(i) * (y1 - y0) / sv);
+  }
+  return g;
+}
+// The same, facing +z or -z, for the side street.
+function facadePlaneZ(z, x0, x1, y0, y1, facesPlus, su, sv, uvRect) {
+  const g = new THREE.PlaneGeometry(x1 - x0, y1 - y0);
+  if (!facesPlus) g.rotateY(Math.PI);
+  g.translate((x0 + x1) / 2, (y0 + y1) / 2, z);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    if (uvRect) uv.setXY(i, uvRect[0] + uv.getX(i) * uvRect[2], uvRect[1] + uv.getY(i) * uvRect[3]);
+    else uv.setXY(i, uv.getX(i) * (x1 - x0) / su, uv.getY(i) * (y1 - y0) / sv);
   }
   return g;
 }
@@ -731,24 +806,38 @@ function buildWorld(scene, spec, seed, kit) {
   const facades = STYLES.map(() => []), shops = [];
   const solid = (b, kind) => { b.kind = kind; solids.push(b); return b; };
   const spawn = { x: 42, z: 14 };
+  // Side street: sidewalks z0..r0 and r1..z1 either side of its road, from the main street out to x1.
+  const zc = Math.round(D * 0.55);
+  const sd = { zc, r0: zc - SIDE.road / 2, r1: zc + SIDE.road / 2, z0: zc - SIDE.road / 2 - SIDE.walk, z1: zc + SIDE.road / 2 + SIDE.walk, x1: BR + SIDE.len };
+  const WT = sd.x1 + 14;
 
   // ---- ground ----
-  const asphalt = new THREE.Mesh(mergeGeometries([flatPlane(SWL, SWR, -EXT, D + EXT, 0, 24, 24), flatPlane(0, BL, -EXT, D + EXT, 0, 24, 24)]),
+  const asphalt = new THREE.Mesh(mergeGeometries([flatPlane(SWL, SWR, -EXT, D + EXT, 0, 24, 24), flatPlane(0, BL, -EXT, D + EXT, 0, 24, 24), flatPlane(SWR, sd.x1, sd.r0, sd.r1, 0, 24, 24)]),
     new THREE.MeshLambertMaterial({ map: asphaltTex(R) }));
   asphalt.receiveShadow = true; group.add(asphalt);
-  const walkGeo = [flatPlane(BL, SWL, -EXT, D + EXT, CURB, 5, 5), flatPlane(SWR, BR, -EXT, D + EXT, CURB, 5, 5)];
+  // The right sidewalk breaks where the side street's road meets the main road.
+  const walkGeo = [flatPlane(BL, SWL, -EXT, D + EXT, CURB, 5, 5), flatPlane(BR, sd.x1, sd.z0, sd.r0, CURB, 5, 5), flatPlane(BR, sd.x1, sd.r1, sd.z1, CURB, 5, 5)];
+  deco.push(box(SWL - 0.35, 0, -EXT, SWL, CURB + 0.02, D + EXT, 0x9a968e), box(BL, -1, -EXT, SWL, CURB - 0.01, D + EXT, 0x8a867e));
+  solid({ x0: BL, x1: SWL, y0: 0, y1: CURB, z0: -EXT, z1: D + EXT }, 'furn');
+  for (const [a, b] of [[-EXT, sd.r0], [sd.r1, D + EXT]]) {
+    walkGeo.push(flatPlane(SWR, BR, a, b, CURB, 5, 5));
+    deco.push(box(SWR, 0, a, SWR + 0.35, CURB + 0.02, b, 0x9a968e), box(SWR, -1, a, BR, CURB - 0.01, b, 0x8a867e));
+    solid({ x0: SWR, x1: BR, y0: 0, y1: CURB, z0: a, z1: b }, 'furn');
+  }
+  for (const [a, b, ca, cb] of [[sd.z0, sd.r0, sd.r0 - 0.35, sd.r0], [sd.r1, sd.z1, sd.r1, sd.r1 + 0.35]]) {
+    deco.push(box(SWR + 0.35, 0, ca, sd.x1, CURB + 0.02, cb, 0x9a968e), box(BR, -1, a, sd.x1, CURB - 0.01, b, 0x8a867e));
+    solid({ x0: BR, x1: sd.x1, y0: 0, y1: CURB, z0: a, z1: b }, 'furn');
+  }
   const walk = new THREE.Mesh(mergeGeometries(walkGeo), new THREE.MeshLambertMaterial({ map: sidewalkTex(R) }));
   walk.receiveShadow = true; group.add(walk);
-  deco.push(box(SWL - 0.35, 0, -EXT, SWL, CURB + 0.02, D + EXT, 0x9a968e), box(SWR, 0, -EXT, SWR + 0.35, CURB + 0.02, D + EXT, 0x9a968e));
-  deco.push(box(BL, -1, -EXT, SWL, CURB - 0.01, D + EXT, 0x8a867e), box(SWR, -1, -EXT, BR, CURB - 0.01, D + EXT, 0x8a867e));
-  solid({ x0: BL, x1: SWL, y0: 0, y1: CURB, z0: -EXT, z1: D + EXT }, 'furn');
-  solid({ x0: SWR, x1: BR, y0: 0, y1: CURB, z0: -EXT, z1: D + EXT }, 'furn');
 
   // Road paint: double yellow centre, dashed lanes, crosswalks at both closed ends.
   const paintGeo = [];
   paintGeo.push(box(41.5, 0, -EXT, 41.8, 0.03, D + EXT, 0xe0b021), box(42.2, 0, -EXT, 42.5, 0.03, D + EXT, 0xe0b021));
   for (let z = -EXT; z < D + EXT; z += 14) { paintGeo.push(box(31.85, 0, z, 32.15, 0.03, z + 6, 0xe6e6e0), box(51.85, 0, z, 52.15, 0.03, z + 6, 0xe6e6e0)); }
   for (const zc of [6, D - 6]) for (let x = 23; x < 61; x += 3) paintGeo.push(box(x, 0, zc - 3, x + 1.6, 0.035, zc + 3, 0xeeeeea));
+  paintGeo.push(box(BR + 9, 0, zc - 0.45, sd.x1, 0.03, zc - 0.15, 0xe0b021), box(BR + 9, 0, zc + 0.15, sd.x1, 0.03, zc + 0.45, 0xe0b021));
+  for (let z = sd.r0 + 1; z < sd.r1 - 1; z += 3) paintGeo.push(box(BR + 1, 0, z, BR + 7, 0.035, z + 1.6, 0xeeeeea));
   const paintMesh = new THREE.Mesh(mergeGeometries(paintGeo), new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2 }));
   paintMesh.receiveShadow = true; group.add(paintMesh);
 
@@ -757,7 +846,8 @@ function buildWorld(scene, spec, seed, kit) {
   for (const left of [true, false]) {
     let z = -EXT;
     while (z < D + EXT) {
-      const inPlay = z > 16 && z < D - 22;
+      if (!left && z >= sd.z0 && z < sd.z1) { z = sd.z1; continue; }
+      const inPlay = z > 16 && z < D - 22 && (left || z + 8 < sd.z0 || z > sd.z1);
       if (inPlay && R() < (spec.alleys || 0)) {
         const aw = 6;
         alleys.push({ left, z0: z, z1: z + aw });
@@ -768,13 +858,15 @@ function buildWorld(scene, spec, seed, kit) {
       }
       const w = Math.round(16 + R() * 14), h = Math.round(3 + R() * 5) * 10 + 10;
       const si = Math.floor(R() * STYLES.length), st = STYLES[si];
-      const z0 = z, z1 = Math.min(z + w, D + EXT + 20);
+      const z0 = z;
+      let z1 = Math.min(z + w, D + EXT + 20);
+      if (!left && z0 < sd.z0 && z1 + 8 > sd.z0) z1 = sd.z0;
       const fx = left ? BL : BR, back = left ? -14 : W + 14;
       const bx0 = Math.min(fx, back), bx1 = Math.max(fx, back);
       deco.push(box(bx0, 0, z0, bx1, h, z1, st.body));
       solid({ x0: bx0, x1: bx1, y0: 0, y1: h, z0, z1 }, 'wall');
       const out = left ? 1 : -1, fpx = fx + out * 0.02;
-      facades[si].push(facadePlane(fpx, z0, z1, 10, h - 1.5, left, 8, 10));
+      facades[si].push(facadePlane(fpx, z0, z1, 10, h - 1.5, left, 32, 30));
       const k = Math.floor(R() * 16);
       shops.push(facadePlane(fpx, z0 + 0.6, z1 - 0.6, 0.5, 9.6, left, 0, 0, [(k % 2) * 0.5, 1 - (Math.floor(k / 2) + 1) / 8, 0.5, 1 / 8]));
       const t = st.trim;
@@ -800,12 +892,41 @@ function buildWorld(scene, spec, seed, kit) {
       z = z1;
     }
   }
+  // Side street: a row of buildings facing it on each side, and one closing off its far end.
+  for (const south of [true, false]) {
+    let x = BR + 0.5;
+    while (x < sd.x1) {
+      const w = Math.round(16 + R() * 14), h = Math.round(3 + R() * 5) * 10 + 10;
+      const si = Math.floor(R() * STYLES.length), st = STYLES[si];
+      const x0 = x, x1 = x + w + 8 > sd.x1 ? WT : x + w;
+      const fz = south ? sd.z0 : sd.z1, back = south ? sd.z0 - 30 : sd.z1 + 30, out = south ? 1 : -1, fpz = fz + out * 0.02;
+      deco.push(box(x0, 0, Math.min(fz, back), x1, h, Math.max(fz, back), st.body));
+      solid({ x0, x1, y0: 0, y1: h, z0: Math.min(fz, back), z1: Math.max(fz, back) }, 'wall');
+      const fx1 = Math.min(x1, sd.x1);
+      facades[si].push(facadePlaneZ(fpz, x0, fx1, 10, h - 1.5, south, 32, 30));
+      const k = Math.floor(R() * 16);
+      shops.push(facadePlaneZ(fpz, x0 + 0.6, fx1 - 0.6, 0.5, 9.6, south, 0, 0, [(k % 2) * 0.5, 1 - (Math.floor(k / 2) + 1) / 8, 0.5, 1 / 8]));
+      deco.push(box(x0, h - 1.6, Math.min(fz, fz + out * 1.2), fx1, h, Math.max(fz, fz + out * 1.2), st.trim));
+      deco.push(box(x0, 9.6, Math.min(fz, fz + out * 0.4), fx1, 10.4, Math.max(fz, fz + out * 0.4), st.trim));
+      x = x1;
+    }
+  }
+  {
+    const h = 60, si = Math.floor(R() * STYLES.length), st = STYLES[si], fpx = sd.x1 - 0.02;
+    deco.push(box(sd.x1, 0, sd.z0 - 30, WT, h, sd.z1 + 30, st.body));
+    solid({ x0: sd.x1, x1: WT, y0: 0, y1: h, z0: sd.z0 - 30, z1: sd.z1 + 30 }, 'wall');
+    facades[si].push(facadePlane(fpx, sd.z0, sd.z1, 10, h - 1.5, false, 32, 30));
+    shops.push(facadePlane(fpx, sd.z0 + 0.6, sd.z1 - 0.6, 0.5, 9.6, false, 0, 0, [0.5, 1 - 3 / 8, 0.5, 1 / 8]));
+    deco.push(box(sd.x1 - 0.4, 9.6, sd.z0, sd.x1, 10.4, sd.z1, st.trim), box(sd.x1 - 1.2, h - 1.6, sd.z0, sd.x1, h, sd.z1, st.trim));
+  }
   for (let si = 0; si < STYLES.length; si++) {
     if (!facades[si].length) continue;
-    const m = new THREE.Mesh(mergeGeometries(facades[si]), new THREE.MeshLambertMaterial({ map: facadeTex(STYLES[si], R) }));
+    const t = facadeTex(STYLES[si], R);
+    const m = new THREE.Mesh(mergeGeometries(facades[si]), new THREE.MeshLambertMaterial({ map: t.map, emissiveMap: t.glow, emissive: 0xffffff }));
     m.receiveShadow = true; group.add(m);
   }
-  const shopMesh = new THREE.Mesh(mergeGeometries(shops), new THREE.MeshLambertMaterial({ map: shopAtlas(R) }));
+  const shopTex = shopAtlas(R);
+  const shopMesh = new THREE.Mesh(mergeGeometries(shops), new THREE.MeshLambertMaterial({ map: shopTex.map, emissiveMap: shopTex.glow, emissive: 0xffffff, emissiveIntensity: 0.8 }));
   shopMesh.receiveShadow = true; group.add(shopMesh);
 
   // ---- props ----
@@ -820,15 +941,29 @@ function buildWorld(scene, spec, seed, kit) {
   // White-bodied models take a paint colour; the rest keep their texture.
   const PAINT = [0x1b1d22, 0x9ea4ab, 0x6b0f12, 0x24406e, 0xe8e8e8, 0x3b4a3a, 0x8a6d3b];
   const PARKED = ['taxi0', 'taxi0', 'taxi1', 'sedan', 'sedan', 'suv', 'suv'];
-  // Puts a model on the road with its footprint as a solid; alongZ cars run with the street.
+  // One solid per run of profile slices with similar tops, so you can hop onto the hood and then the roof.
+  function carSolids(b, top, alongZ, rot) {
+    props.push(b);
+    const n = top.length, flip = alongZ ? rot !== 0 : rot < 0;
+    const h = (k) => top[flip ? n - 1 - k : k];
+    const [lo, hi] = alongZ ? [b.z0, b.z1] : [b.x0, b.x1];
+    for (let k = 0; k < n;) {
+      let e = k + 1, y = h(k);
+      while (e < n && Math.abs(h(e) - h(k)) < 0.5) y = Math.max(y, h(e++));
+      const a = lo + (hi - lo) * k / n, c = lo + (hi - lo) * e / n;
+      solid(alongZ ? { x0: b.x0, x1: b.x1, y0: 0, y1: y, z0: a, z1: c } : { x0: a, x1: c, y0: 0, y1: y, z0: b.z0, z1: b.z1 }, 'furn');
+      k = e;
+    }
+  }
+  // Puts a model on the road with its footprint as solids; alongZ cars run with the street.
   function vehicle(name, x0, z0, alongZ, curbRight) {
     const { size } = kit[name];
     const len = size.z, wd = size.x;
     if (curbRight) x0 -= alongZ ? wd : len;
     const b = alongZ ? { x0, x1: x0 + wd, z0, z1: z0 + len } : { x0, x1: x0 + len, z0, z1: z0 + wd };
     if (!freeAt(b)) return 0;
-    addProp(b, size.y);
     const rot = alongZ ? (R() < 0.5 ? 0 : Math.PI) : (R() < 0.5 ? 1 : -1) * Math.PI / 2;
+    carSolids(b, kit[name].profile, alongZ, rot);
     const tint = name === 'sedan' || name === 'van' ? PAINT[Math.floor(R() * PAINT.length)] : undefined;
     place(name, (b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2, rot, tint);
     return len;
@@ -851,7 +986,8 @@ function buildWorld(scene, spec, seed, kit) {
     }
   }
 
-  // Parked cars along both curbs; a few abandoned across the road.
+  // Parked cars along both curbs, none across the side street's mouth; a few abandoned across the road.
+  props.push({ x0: SWR - 9, x1: BR + 3, z0: sd.r0 - 2, z1: sd.r1 + 2, y0: 0, y1: 0 });
   for (const [x0, right] of [[SWL + 1.2, false], [SWR - 1.2, true]]) {
     let z = 20;
     while (z < D - 20) {
@@ -860,6 +996,14 @@ function buildWorld(scene, spec, seed, kit) {
     }
   }
   for (let k = 0; k < Math.floor(D / 70); k++) vehicle(R() < 0.6 ? 'taxi2' : 'suv', 30 + R() * 10, 30 + R() * (D - 60), R() < 0.5, false);
+  for (const south of [true, false]) {
+    let x = BR + 6;
+    while (x < sd.x1 - 18) {
+      const name = PARKED[Math.floor(R() * PARKED.length)];
+      if (R() < 0.7) x += vehicle(name, x, south ? sd.r0 + 1.2 : sd.r1 - 1.2 - kit[name].size.x, false, false);
+      x += 3 + R() * 9;
+    }
+  }
 
   function bags(x0, z0, len) {
     const b = { x0, x1: x0 + 3.2, z0, z1: z0 + len };
@@ -881,12 +1025,18 @@ function buildWorld(scene, spec, seed, kit) {
     const left = R() < 0.5, len = 3 + R() * 5 * (0.5 + spec.trash);
     bags(left ? SWL - 3.6 : SWR + 0.4, 20 + R() * (D - 40), len);
   }
-  for (let z = 26; z < D - 10; z += 32) for (const lx of [SWL - 1.3, SWR + 0.7]) {
-    const b = { x0: lx, x1: lx + 0.6, z0: z, z1: z + 0.6 };
-    if (!freeAt(b, 0.3)) continue;
+  // Street lamps on 0.6-stud poles; `lamps` keeps where each one's light hangs, for the night lighting.
+  const lamps = [];
+  const lamp = (x0, z0, rot) => {
+    const b = { x0, x1: x0 + 0.6, z0, z1: z0 + 0.6 };
+    if (!freeAt(b, 0.3)) return;
     addProp(b, 16);
-    place('lamp', lx + 0.3, CURB, z + 0.3, lx < W / 2 ? 0 : Math.PI, 0x6f8a76);
-  }
+    const ax = Math.cos(rot), az = -Math.sin(rot), px = x0 + 0.3, pz = z0 + 0.3;
+    place('lamp', px - ax * LAMP.pole, CURB, pz - az * LAMP.pole, rot, 0x6f8a76);
+    lamps.push({ x: px + ax * (LAMP.head - LAMP.pole), y: CURB + LAMP.y, z: pz + az * (LAMP.head - LAMP.pole) });
+  };
+  for (let z = 26; z < D - 10; z += 32) { lamp(SWL - 1.3, z, 0); lamp(SWR + 0.7, z, Math.PI); }
+  for (let x = BR + 14; x < sd.x1 - 6; x += 30) { lamp(x, sd.r0 - 1.3, -Math.PI / 2); lamp(x + 15, sd.r1 + 0.7, Math.PI / 2); }
   for (let k = 0; k < D / 45; k++) {
     const left = R() < 0.5, x = left ? SWL - 1.6 : SWR + 0.6, z = 22 + R() * (D - 44);
     const b = { x0: x, x1: x + 1, z0: z, z1: z + 1 };
@@ -927,12 +1077,22 @@ function buildWorld(scene, spec, seed, kit) {
     group.add(im);
   }
 
+  // Lamp light at a distance: a soft pool on the road under each head and a glow on the bulb (the few nearest
+  // lamps also get a real light, in main.js).
+  const glowTex = radialTex();
+  const pools = new THREE.Mesh(mergeGeometries(lamps.map((l) => flatPlane(l.x - 9, l.x + 9, l.z - 9, l.z + 9, 0.04, 18, 18))),
+    new THREE.MeshBasicMaterial({ map: glowTex, color: 0xb86a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pools.renderOrder = 1; group.add(pools);
+  const bulbs = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => [l.x, l.y - 0.4, l.z]), 3)),
+    new THREE.PointsMaterial({ map: glowTex, color: 0xffc070, size: 5, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  group.add(bulbs);
+
   const decoMesh = new THREE.Mesh(mergeGeometries(deco.map((g) => g.index ? g.toNonIndexed() : g).concat(dark)), new THREE.MeshLambertMaterial({ vertexColors: true }));
   decoMesh.castShadow = true; decoMesh.receiveShadow = true;
   group.add(decoMesh);
 
   // ---- navigation grid ----
-  const gw = Math.ceil(W / CELL), gd = Math.ceil(D / CELL), N = gw * gd;
+  const gw = Math.ceil(WT / CELL), gd = Math.ceil(D / CELL), N = gw * gd;
   const hgt = new Float32Array(N), blocked = new Uint8Array(N);
   for (const b of solids) {
     const i0 = Math.max(0, Math.floor(b.x0 / CELL)), i1 = Math.min(gw - 1, Math.floor((b.x1 - 0.001) / CELL));
@@ -964,15 +1124,15 @@ function buildWorld(scene, spec, seed, kit) {
   const candidates = [];
   for (const s of subways) candidates.push({ ...s, r: 1.6, kind: 'subway' });
   for (let t = 0; t < 600 && candidates.length < 60; t++) {
-    const pick = R();
-    if (pick < 0.45) candidates.push({ x: 27 + R() * 30, z: 20 + R() * (D - 30), y: 0, r: 1.3, kind: 'manhole' });
-    else if (pick < 0.75) candidates.push({ x: R() < 0.5 ? SWL + 1.3 : SWR - 1.3, z: 20 + R() * (D - 30), y: 0, r: 1.0, kind: 'drain' });
+    const pick = R(), inSide = R() < 0.3, south = R() < 0.5, sx = BR + 8 + R() * (SIDE.len - 16);
+    if (pick < 0.45) candidates.push(inSide ? { x: sx, z: sd.r0 + 4 + R() * (SIDE.road - 8), y: 0, r: 1.3, kind: 'manhole' } : { x: 27 + R() * 30, z: 20 + R() * (D - 30), y: 0, r: 1.3, kind: 'manhole' });
+    else if (pick < 0.75) candidates.push(inSide ? { x: sx, z: south ? sd.r0 + 1.3 : sd.r1 - 1.3, y: 0, r: 1.0, kind: 'drain', face: south ? Math.PI / 2 : -Math.PI / 2 } : { x: R() < 0.5 ? SWL + 1.3 : SWR - 1.3, z: 20 + R() * (D - 30), y: 0, r: 1.0, kind: 'drain' });
     else if (alleys.length) { const a = alleys[Math.floor(R() * alleys.length)]; candidates.push({ x: a.left ? 8 : W - 8, z: (a.z0 + a.z1) / 2, y: 0, r: 1.2, kind: 'alley' }); }
   }
   // The rat pile sits 4 studs out along this angle, so it must land on open ground; off-road nests face the street.
   const open = (x, z) => { const k = cellOf(x, z); return !blocked[k] && hgt[k] <= CURB + 0.1; };
   const facing = (c) => {
-    const base = c.kind === 'manhole' ? null : c.kind === 'subway' ? Math.PI / 2 : c.x < W / 2 ? 0 : Math.PI;
+    const base = c.face ?? (c.kind === 'manhole' ? null : c.kind === 'subway' ? Math.PI / 2 : c.x < W / 2 ? 0 : Math.PI);
     for (let t = 0; t < 16; t++) {
       const a = base === null ? R() * 6.28 : base + (R() - 0.5) * 1.4;
       if ([4, 8, 14].every((d) => open(c.x + Math.cos(a) * d, c.z + Math.sin(a) * d))) return a;
@@ -1019,15 +1179,23 @@ function buildWorld(scene, spec, seed, kit) {
   }
 
   // ---- flow field toward the player (Dijkstra), climbing anything above the curb costs extra ----
-  const dist = new Float32Array(N), dirX = new Float32Array(N), dirZ = new Float32Array(N);
+  const dist = new Float32Array(N).fill(1e9), dirX = new Float32Array(N), dirZ = new Float32Array(N);
   const heapI = new Int32Array(N * 8), heapD = new Float32Array(N * 8);
   let flowCell = -1;
-  const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+  // Neighbour steps as flat arrays (a destructuring loop here ran several times slower on the bigger map).
+  const NBX = [1, -1, 0, 0, 1, 1, -1, -1], NBZ = [0, 0, 1, -1, 1, -1, 1, -1], NBW = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
+  // Climbing onto anything above the curb costs extra, per cell.
+  const enter = new Float32Array(N);
+  for (let k = 0; k < N; k++) enter[k] = hgt[k] > 1 ? 3 + hgt[k] : 0;
+  // A diagonal step may not cut the corner of a wall.
+  const diagOk = (ci, cj, dx, dz) => !blocked[cj * gw + ci + dx] && !blocked[(cj + dz) * gw + ci];
+  const seen = [];
   function updateFlow(px, pz) {
     const start = cellOf(px, pz);
     if (start === flowCell) return;
     flowCell = start;
-    dist.fill(1e9);
+    for (const k of seen) dist[k] = 1e9;
+    seen.length = 0;
     let hn = 0;
     const push = (i, d) => {
       let k = hn++;
@@ -1048,34 +1216,32 @@ function buildWorld(scene, spec, seed, kit) {
       heapI[k] = li; heapD[k] = ld;
       return top;
     };
-    dist[start] = 0;
+    dist[start] = 0; seen.push(start);
     push(start, 0);
     while (hn > 0) {
       const d0 = heapD[0];
       const cur = pop();
       if (d0 > dist[cur]) continue;
       const ci = cur % gw, cj = (cur / gw) | 0;
-      for (const [dx, dz, w] of NB) {
-        const ni = ci + dx, nj = cj + dz;
+      for (let q = 0; q < 8; q++) {
+        const dx = NBX[q], dz = NBZ[q], ni = ci + dx, nj = cj + dz;
         if (ni < 0 || nj < 0 || ni >= gw || nj >= gd) continue;
         const n = nj * gw + ni;
-        if (blocked[n]) continue;
-        if (dx && dz && (blocked[cj * gw + ni] || blocked[nj * gw + ci])) continue;
-        const nd = d0 + w + (hgt[n] > 1 ? 3 + hgt[n] : 0);
-        if (nd < dist[n] && hn < heapI.length) { dist[n] = nd; push(n, nd); }
+        if (blocked[n] || (q > 3 && !diagOk(ci, cj, dx, dz))) continue;
+        const nd = d0 + NBW[q] + enter[n];
+        if (nd < dist[n] && hn < heapI.length) { if (dist[n] >= 1e9) seen.push(n); dist[n] = nd; push(n, nd); }
       }
     }
-    for (let k = 0; k < N; k++) {
-      dirX[k] = 0; dirZ[k] = 0;
-      if (blocked[k] || dist[k] >= 1e9) continue;
+    // Only cells this search reached get a direction; the fill zeroes the rest.
+    dirX.fill(0); dirZ.fill(0);
+    for (const k of seen) {
       const ci = k % gw, cj = (k / gw) | 0;
       let best = dist[k], bx = 0, bz = 0;
-      for (const [dx, dz] of NB) {
-        const ni = ci + dx, nj = cj + dz;
+      for (let q = 0; q < 8; q++) {
+        const dx = NBX[q], dz = NBZ[q], ni = ci + dx, nj = cj + dz;
         if (ni < 0 || nj < 0 || ni >= gw || nj >= gd) continue;
         const n = nj * gw + ni;
-        if (blocked[n]) continue;
-        if (dx && dz && (blocked[cj * gw + ni] || blocked[nj * gw + ci])) continue;
+        if (blocked[n] || (q > 3 && !diagOk(ci, cj, dx, dz))) continue;
         if (dist[n] < best) { best = dist[n]; bx = dx; bz = dz; }
       }
       const l = Math.hypot(bx, bz) || 1;
@@ -1083,16 +1249,28 @@ function buildWorld(scene, spec, seed, kit) {
     }
   }
 
+  // Where a rat wave masses: `away` studs back along whichever street you're in, on the horde's side.
+  function gatherPoint(px, pz, cx, cz, away) {
+    if (px > SWR + 4 && pz > sd.r0 - 3 && pz < sd.r1 + 3) {
+      let dir = cx >= px ? 1 : -1;
+      if (px + dir * away > sd.x1 - 8 || px + dir * away < SWL + 8) dir = -dir;
+      return [Math.max(SWL + 8, Math.min(sd.x1 - 8, px + dir * away)), Math.max(zc - 6, Math.min(zc + 6, cz))];
+    }
+    let dir = cz >= pz ? 1 : -1;
+    if (pz + dir * away > D - 10 || pz + dir * away < 10) dir = -dir;
+    return [Math.max(W / 2 - 14, Math.min(W / 2 + 14, cx)), Math.max(10, Math.min(D - 10, pz + dir * away))];
+  }
+
   function dispose() {
     scene.remove(group);
     group.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
       if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-      if (o.material && !o.material.userData.shared) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+      if (o.material && !o.material.userData.shared) { o.material.map?.dispose(); o.material.emissiveMap?.dispose(); o.material.dispose(); }
     });
   }
 
-  return { spec, W, D, group, solids, nests, spawn, gw, gd, hgt, blocked, cellOf, updateFlow, dist, dirX, dirZ, dispose, rand: R };
+  return { spec, W: WT, D, group, solids, nests, lamps, spawn, gw, gd, hgt, blocked, cellOf, updateFlow, gatherPoint, dist, dirX, dirZ, dispose, rand: R };
 }
 
 // Nearest hit of a ray against solid boxes and the ground; returns distance or tmax.
@@ -1196,7 +1374,8 @@ class Player {
   collide(solids) {
     const r = ROBLOX.radius;
     let ground = 0;
-    const stepTop = this.pos.y + (this.grounded ? ROBLOX.stepUp : 0.05);
+    // In the air, a ledge up to `mantle` above your feet counts as floor, so a jump that clips a car roof pulls you up.
+    const stepTop = this.pos.y + (this.grounded ? ROBLOX.stepUp : ROBLOX.mantle);
     for (let k = 0; k < solids.length; k++) {
       const b = solids[k];
       const cx = Math.max(b.x0, Math.min(this.pos.x, b.x1)), cz = Math.max(b.z0, Math.min(this.pos.z, b.z1));
@@ -1230,8 +1409,11 @@ class Player {
     this.vy -= ROBLOX.gravity * dt;
     this.pos.y += this.vy * dt;
     const ground = this.collide(solids);
-    if (this.pos.y <= ground + 0.001 && this.vy <= 0) { this.pos.y = ground; this.vy = 0; this.grounded = true; }
-    else this.grounded = false;
+    if (this.pos.y <= ground + 0.001 && this.vy <= 0) {
+      const climb = ground - this.pos.y;
+      this.pos.y = climb > 0.3 && !this.grounded ? this.pos.y + Math.min(climb, 16 * dt) : ground;
+      this.vy = 0; this.grounded = this.pos.y >= ground - 0.001;
+    } else this.grounded = false;
 
     this.yaw = lerpAngle(this.yaw, camYaw + Math.PI, Math.min(1, dt * 30));
     this.animate(dt, true);
@@ -1297,8 +1479,9 @@ const GUN_VIEW = {
 class Viewmodel {
   constructor(guns) {
     this.scene = new THREE.Scene();
-    this.scene.add(new THREE.HemisphereLight(0xdce8f5, 0x6b6258, 2.0));
-    const key = new THREE.DirectionalLight(0xffe0b5, 1.4); key.position.set(1, 2, 1.5); this.scene.add(key);
+    // Lit to match the night street: cool moon from above, warm lamp light from the side.
+    this.scene.add(new THREE.HemisphereLight(0x8ea2d8, 0x2a2420, 1.3));
+    const key = new THREE.DirectionalLight(0xffc890, 1.3); key.position.set(1, 2, 1.5); this.scene.add(key);
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.hold = new THREE.Group(); this.hold.scale.setScalar(0.62); this.root.add(this.hold);
     const lam = (hex) => new THREE.MeshLambertMaterial({ color: hex });
@@ -1383,8 +1566,11 @@ class Rats {
     this.wu = F(); this.wv = F(); this.wh = F(); this.burn = F(); this.gen = F();
     // Golden rats run from you until `life` runs out, then escape.
     this.life = F(); this.gold = new Uint8Array(N); this.golds = []; this.escaped = 0;
+    // flank: the side (radians) this rat comes at you from; lunge/cool: pounce time left and its cooldown;
+    // tx, tz: where an idle rat is sniffing toward; pitch: nose up while climbing.
+    this.flank = F(); this.lunge = F(); this.cool = F(); this.tx = F(); this.tz = F(); this.pitch = F();
     this.state = new Uint8Array(N); this.dead = new Uint8Array(N); this.cell = new Int32Array(N);
-    this.floats = [this.x, this.y, this.z, this.vx, this.vz, this.yaw, this.hp, this.timer, this.ax, this.az, this.size, this.speed, this.phase, this.cr, this.cg, this.cb, this.wu, this.wv, this.wh, this.burn, this.gen, this.life];
+    this.floats = [this.x, this.y, this.z, this.vx, this.vz, this.yaw, this.hp, this.timer, this.ax, this.az, this.size, this.speed, this.phase, this.cr, this.cg, this.cb, this.wu, this.wv, this.wh, this.burn, this.gen, this.life, this.flank, this.lunge, this.cool, this.tx, this.tz, this.pitch];
     this.cellCount = null; this.cellStart = null; this.items = new Int32Array(N); this.alarm = null;
     this.noises = [];
     this.biters = 0;
@@ -1392,6 +1578,8 @@ class Rats {
     // Set by the wave director and the spray: the charging wave's frame, and gas clouds rats keep out of.
     this.wave = null; this.clouds = [];
     this.crashes = []; this.waveCount = 0; this.huntCount = 0;
+    // Hunting rats within 8 studs of you last frame, and your smoothed velocity (rats lead their chase).
+    this.pack = 0; this.pvx = 0; this.pvz = 0; this.lastPx = null; this.lastPz = 0;
 
     const geo = model.geo.clone();
     this.anim = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -1409,7 +1597,7 @@ class Rats {
   setWorld(world) {
     const G = world.gw * world.gd;
     this.cellCount = new Int32Array(G); this.cellStart = new Int32Array(G); this.alarm = new Uint8Array(G);
-    this.n = 0; this.noises.length = 0;
+    this.n = 0; this.noises.length = 0; this.pack = 0; this.pvx = this.pvz = 0; this.lastPx = null;
   }
 
   spawn(x, z, y, state, ax, az, R) {
@@ -1420,6 +1608,7 @@ class Rats {
     this.size[i] = 0.85 + R() * 0.4; this.speed[i] = RAT.speed + (R() - 0.5) * 2 * RAT.speedVar;
     this.phase[i] = R() * 6.28; this.state[i] = state; this.dead[i] = 0;
     this.wu[i] = 0; this.wv[i] = 0; this.wh[i] = 0; this.burn[i] = 0; this.gen[i] = 0; this.gold[i] = 0;
+    this.flank[i] = (R() - 0.5) * 2.2; this.lunge[i] = 0; this.cool[i] = R() * 1.5; this.pitch[i] = 0;
     const c = COATS[Math.floor(R() * COATS.length)], v = 0.9 + R() * 0.2;
     this.cr[i] = c[0] * v; this.cg[i] = c[1] * v; this.cb[i] = c[2] * v;
     return i;
@@ -1510,6 +1699,13 @@ class Rats {
     const cc = this.cellCount, cs = this.cellStart, items = this.items, hgt = world.hgt, blocked = world.blocked;
     const px = player.pos.x, py = player.pos.y, pz = player.pos.z;
     const pathDist = world.dist, bite2 = RAT.biteRange * RAT.biteRange;
+    if (this.lastPx !== null && dt > 0) {
+      const k = Math.min(1, dt * 5);
+      this.pvx += ((px - this.lastPx) / dt - this.pvx) * k; this.pvz += ((pz - this.lastPz) / dt - this.pvz) * k;
+    }
+    this.lastPx = px; this.lastPz = pz;
+    const pvx = this.pvx, pvz = this.pvz, pack = this.pack;
+    let packNow = 0;
 
     this.alarm.fill(0);
     for (let i = 0; i < n; i++) if (this.state[i] !== IDLE) this.alarm[this.cell[i]] = 1;
@@ -1550,17 +1746,48 @@ class Rats {
 
       let dvx = 0, dvz = 0;
       const sp = this.speed[i];
+      // Hunting rats near you climb anything up to the height you're standing at.
+      const above = py > y + 0.7, climber = st === HUNT && d2p < 144;
+      this.cool[i] -= dt;
       if (st === IDLE) {
-        const ax = this.ax[i] - x, az = this.az[i] - z, ad = Math.hypot(ax, az);
-        if (ad > 1.2) { dvx = (ax / ad) * RAT.idleSpeed; dvz = (az / ad) * RAT.idleSpeed; }
-        else { const w = time * 0.7 + this.phase[i]; dvx = Math.cos(w) * 0.6; dvz = Math.sin(w) * 0.6; }
+        // Forage round the nest: sniff toward a spot, pause, pick another.
+        if ((this.timer[i] -= dt) <= 0) {
+          const a = Math.random() * 6.28, r = Math.random() * 5;
+          this.tx[i] = this.ax[i] + Math.cos(a) * r; this.tz[i] = this.az[i] + Math.sin(a) * r; this.timer[i] = 1.5 + Math.random() * 3;
+        }
+        const ex = this.tx[i] - x, ez = this.tz[i] - z, ed = Math.hypot(ex, ez);
+        if (ed > 0.6) { const v = RAT.idleSpeed * (ed > 3 ? 1 : 0.6) / ed; dvx = ex * v; dvz = ez * v; }
       } else if (st === HUNT) {
-        if (d2p < 16) { const d = Math.sqrt(d2p) + 1e-4; dvx = (dpx / d) * sp; dvz = (dpz / d) * sp; }
-        else { dvx = world.dirX[c] * sp; dvz = world.dirZ[c] * sp; }
-        // Sideways wobble so the flood ripples instead of marching in grid lines.
-        const w = Math.sin(time * 3 + this.phase[i] * 5) * 0.35;
-        const ox = -dvz * w, oz = dvx * w;
-        dvx += ox; dvz += oz;
+        const d = Math.sqrt(d2p) + 1e-4;
+        if (d < 8) packNow++;
+        if (this.lunge[i] > 0) {
+          this.lunge[i] -= dt; dvx = this.vx[i]; dvz = this.vz[i];
+        } else if (d < 18 && pathDist[c] * CELL < d * 1.35 + 3) {
+          // Open ground to you: lead where you're going, and come round from this rat's own side so the pack
+          // surrounds you instead of queueing up behind one another.
+          const lead = Math.min(0.5, d / sp * 0.5);
+          let tx = px + pvx * lead - x, tz = pz + pvz * lead - z;
+          const tl = Math.hypot(tx, tz) + 1e-4; tx /= tl; tz /= tl;
+          const a = this.flank[i] * Math.min(1, Math.max(0, (d - 3) / 10)), ca = Math.cos(a), sa = Math.sin(a);
+          let ux = tx * ca - tz * sa, uz = tx * sa + tz * ca;
+          if (pack < RAT.packMin && d < RAT.orbit + 2 && !above) {
+            // Too few to rush you: circle just out of reach and dart in to bite.
+            const side = this.flank[i] >= 0 ? 1 : -1, pull = (d - RAT.orbit) * 0.6;
+            ux = -tz * side + tx * pull; uz = tx * side + tz * pull;
+            const ul = Math.hypot(ux, uz) + 1e-4; ux /= ul; uz /= ul;
+          }
+          dvx = ux * sp; dvz = uz * sp;
+          if (this.cool[i] <= 0 && d < RAT.lungeRange && d > 1.2 && !above && (pack >= RAT.packMin || Math.random() < dt * 1.5)) {
+            this.lunge[i] = RAT.lungeTime; this.cool[i] = 1.5 + Math.random() * 1.5;
+            dvx = this.vx[i] = tx * sp * RAT.lungeSpeed; dvz = this.vz[i] = tz * sp * RAT.lungeSpeed;
+          }
+        } else { dvx = world.dirX[c] * sp; dvz = world.dirZ[c] * sp; }
+        if (this.lunge[i] <= 0) {
+          // Sideways wobble so the flood ripples instead of marching in grid lines.
+          const w = Math.sin(time * 3 + this.phase[i] * 5) * 0.35;
+          const ox = -dvz * w, oz = dvx * w;
+          dvx += ox; dvz += oz;
+        }
       } else if (st === INWAVE) {
         // Hold the slot in the moving formation; the formation itself moves in a straight line.
         const tx = wave.cx + wave.px * this.wu[i] + wave.dx * this.wv[i], tz = wave.cz + wave.pz * this.wu[i] + wave.dz * this.wv[i];
@@ -1571,8 +1798,11 @@ class Rats {
       } else if (st === SPLASH) {
         dvx = this.vx[i] * (1 - dt * 1.2); dvz = this.vz[i] * (1 - dt * 1.2);
       } else {
+        // Run from you, but down the street (against the flow field) rather than into the nearest wall.
         const d = Math.sqrt(d2p) + 1e-4;
-        dvx = (-dpx / d) * sp * 1.15; dvz = (-dpz / d) * sp * 1.15;
+        let ux = -dpx / d * 0.5 - world.dirX[c], uz = -dpz / d * 0.5 - world.dirZ[c];
+        const ul = Math.hypot(ux, uz) + 1e-4; ux /= ul; uz /= ul;
+        dvx = ux * sp * 1.15; dvz = uz * sp * 1.15;
       }
       // Gas clouds: rats inside run straight out, rats at the edge slide round it instead of stepping in.
       for (let q = 0; q < clouds.length; q++) {
@@ -1626,12 +1856,13 @@ class Rats {
       if (x !== this.x[i] && !free(x, this.z[i])) x = this.x[i];
       if (z !== this.z[i] && !free(x, z)) z = this.z[i];
 
-      // Move one axis at a time against walls and furniture edges.
+      // Move one axis at a time against walls and furniture edges; a climber scrabbles up what stops it.
+      let climbing = false;
       const tryMove = (nx, nz) => {
         if (nx < 0.4 || nz < 0.4 || nx > world.W - 0.4 || nz > world.D - 0.4) return false;
         const k = world.cellOf(nx, nz);
         if (blocked[k]) return false;
-        if (hgt[k] > y + 0.6) return false;
+        if (hgt[k] > y + 0.6) { if (climber && hgt[k] <= py + 0.5) climbing = true; return false; }
         if (hgt[k] > y) y = hgt[k];
         return true;
       };
@@ -1661,8 +1892,10 @@ class Rats {
       // Rats crowd on the ground; only a wave lifts them off it.
       const g = hgt[world.cellOf(x, z)];
       const target = st === INWAVE ? g + this.wh[i] * wave.lift : g;
-      if (y < target) y = Math.min(target, y + 9 * dt); else y = Math.max(target, y - 16 * dt);
+      if (climbing) y += RAT.climbSpeed * dt;
+      else if (y < target) y = Math.min(target, y + 9 * dt); else y = Math.max(target, y - 16 * dt);
       if (y < g) y = g;
+      this.pitch[i] += ((climbing ? 1.2 : this.lunge[i] > 0 ? 0.3 : 0) - this.pitch[i]) * Math.min(1, dt * 12);
 
       const ox = this.x[i], oz = this.z[i];
       this.x[i] = x; this.y[i] = y; this.z[i] = z;
@@ -1680,7 +1913,7 @@ class Rats {
       if (d2p < bite2 && y > py - 1.3 && y < py + 4.5 && st !== FLEE) biters++;
     }
     noises.length = 0;
-    this.waveCount = waveCount; this.huntCount = huntCount;
+    this.waveCount = waveCount; this.huntCount = huntCount; this.pack = packNow;
     this.biters = Math.min(biters, RAT.maxBiters);
     this.writeInstances();
   }
@@ -1690,6 +1923,8 @@ class Rats {
     const run = RAT_ANIM.run, idle = RAT_ANIM.idle;
     for (let i = 0; i < n; i++) {
       const s = this.size[i], c = Math.cos(this.yaw[i]) * s, sn = Math.sin(this.yaw[i]) * s;
+      const cp = Math.cos(this.pitch[i]), sp = Math.sin(this.pitch[i]);
+      const hop = this.lunge[i] > 0 ? Math.sin(Math.PI * (1 - this.lunge[i] / RAT.lungeTime)) * 0.6 : 0;
       // Running rats step through the run cycle as far as they travel; still ones loop the idle at their own offset.
       const moving = this.vx[i] * this.vx[i] + this.vz[i] * this.vz[i] > 1;
       const clip = moving ? run : idle;
@@ -1698,9 +1933,10 @@ class Rats {
       an[i * 3] = clip.start + fa; an[i * 3 + 1] = clip.start + (fa + 1) % clip.len; an[i * 3 + 2] = f - fl;
       const o = i * 16;
       m[o] = c; m[o + 1] = 0; m[o + 2] = -sn; m[o + 3] = 0;
-      m[o + 4] = 0; m[o + 5] = s; m[o + 6] = 0; m[o + 7] = 0;
-      m[o + 8] = sn; m[o + 9] = 0; m[o + 10] = c; m[o + 11] = 0;
-      m[o + 12] = this.x[i]; m[o + 13] = this.y[i]; m[o + 14] = this.z[i]; m[o + 15] = 1;
+      // Heading, then nose-up pitch about the rat's own side axis.
+      m[o + 4] = -sn * sp; m[o + 5] = s * cp; m[o + 6] = -c * sp; m[o + 7] = 0;
+      m[o + 8] = sn * cp; m[o + 9] = s * sp; m[o + 10] = c * cp; m[o + 11] = 0;
+      m[o + 12] = this.x[i]; m[o + 13] = this.y[i] + hop; m[o + 14] = this.z[i]; m[o + 15] = 1;
       const q = i * 3;
       const hot = this.burn[i] > 0, flick = 0.7 + 0.3 * Math.sin(this.phase[i] * 9);
       if (this.gold[i]) { const g = 1.6 + 0.4 * Math.sin(this.time * 9); col[q] = g * 1.25; col[q + 1] = g; col[q + 2] = 0.25; continue; }
@@ -2290,11 +2526,7 @@ class WaveDirector {
     for (let i = 0; i < r.n; i++) if (joins(i)) { cx += r.x[i]; cz += r.z[i]; n++; }
     if (n < this.form) return null;
     cx /= n; cz /= n;
-    // Back off along the street on the horde's side; flip if that runs off the end of the block.
-    let side = cz >= p.z ? 1 : -1;
-    if (p.z + side * WAVE.gatherDist > world.D - 10 || p.z + side * WAVE.gatherDist < 10) side = -side;
-    const gz = Math.max(10, Math.min(world.D - 10, p.z + side * WAVE.gatherDist));
-    const gx = Math.max(world.W / 2 - 14, Math.min(world.W / 2 + 14, cx));
+    const [gx, gz] = world.gatherPoint(p.x, p.z, cx, cz, WAVE.gatherDist);
     let dx = p.x - gx, dz = p.z - gz;
     const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     // Bigger packs make a wider, taller wave; every rat gets a spot on its skin.
@@ -2764,6 +2996,60 @@ function createShop(save, persist, onChange, guns) {
   };
 }
 
+// ---- night.js ----
+
+// Night over the block: moonlight (the one shadow caster), real lights on the few lamps nearest you, a flashlight
+// along your aim and a flash at the muzzle. Farther lamps are only their glow (world.js).
+const LAMP_LIGHTS = 3, LAMP_POWER = 70, TORCH_POWER = 55, FLASH_POWER = 40;
+
+class Night {
+  constructor(scene, touch) {
+    scene.background = new THREE.Color(0x070b16);
+    scene.fog = new THREE.Fog(0x0a0f1c, 50, 230);
+    scene.add(new THREE.HemisphereLight(0x5a6c9c, 0x1c1814, 0.9));
+    const moon = this.moon = new THREE.DirectionalLight(0xa9bcff, 0.8);
+    moon.castShadow = true;
+    moon.shadow.mapSize.set(touch ? 1024 : 2048, touch ? 1024 : 2048);
+    moon.shadow.bias = -0.0005;
+    Object.assign(moon.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
+    scene.add(moon, moon.target);
+    this.lamps = Array.from({ length: LAMP_LIGHTS }, () => {
+      const l = new THREE.PointLight(0xffa04a, 0, 42, 1.2);
+      l.userData.lamp = null;
+      scene.add(l);
+      return l;
+    });
+    this.torch = new THREE.SpotLight(0xfff0dc, TORCH_POWER, 90, 0.38, 0.6, 1);
+    scene.add(this.torch, this.torch.target);
+    this.flash = new THREE.PointLight(0xffc06a, 0, 24, 1.5);
+    scene.add(this.flash);
+    this.flashT = 0;
+  }
+
+  muzzle(tip) { this.flash.position.copy(tip); this.flashT = 0.06; }
+
+  update(dt, world, pos, eye, aim) {
+    this.moon.position.set(pos.x - 60, 110, pos.z + 45);
+    this.moon.target.position.set(pos.x, 0, pos.z);
+    // The nearest lamps get the real lights; a light handed to a new lamp fades up instead of popping on.
+    const near = world.lamps.map((l) => [l, (l.x - pos.x) ** 2 + (l.z - pos.z) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, LAMP_LIGHTS).map((e) => e[0]);
+    for (const light of this.lamps) {
+      const keep = near.includes(light.userData.lamp);
+      if (!keep) {
+        light.intensity = Math.max(0, light.intensity - dt * LAMP_POWER * 4);
+        if (light.intensity === 0) { const free = near.find((l) => !this.lamps.some((o) => o.userData.lamp === l)); light.userData.lamp = free || null; if (free) light.position.set(free.x, free.y - 1, free.z); }
+      } else light.intensity = Math.min(LAMP_POWER, light.intensity + dt * LAMP_POWER * 3);
+    }
+    this.torch.position.copy(eye);
+    this.torch.target.position.copy(aim);
+    this.flashT -= dt;
+    this.flash.intensity = this.flashT > 0 ? FLASH_POWER : 0;
+  }
+
+  // Lamps belong to the old street after a new run starts.
+  reset() { for (const l of this.lamps) { l.intensity = 0; l.userData.lamp = null; } }
+}
+
 // ---- main.js ----
 
 const $ = (id) => document.getElementById(id);
@@ -2807,17 +3093,8 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !touch, po
 renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.25 : 1.5));
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
-// Late-afternoon Manhattan: low warm sun across the street, haze down the far end of the block.
-scene.background = new THREE.Color(0xb8cde0);
-scene.fog = new THREE.Fog(0xb8cde0, 110, 330);
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
-scene.add(new THREE.HemisphereLight(0xdce8f5, 0x6b6258, 1.6));
-const sun = new THREE.DirectionalLight(0xffe0b5, 2.3);
-sun.castShadow = true;
-sun.shadow.mapSize.set(touch ? 1024 : 2048, touch ? 1024 : 2048);
-sun.shadow.bias = -0.0005;
-Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
-scene.add(sun, sun.target);
+const night = new Night(scene, touch);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -2845,7 +3122,7 @@ const vm = new Viewmodel(kit.guns);
 const wandTip = new THREE.Vector3(), wandDir = new THREE.Vector3();
 // First person hides your body from the camera, but it still casts its shadow (layer 1 is shadow-only).
 player.rig.root.traverse((o) => o.layers.set(1));
-sun.shadow.camera.layers.enable(1);
+night.moon.shadow.camera.layers.enable(1);
 renderer.autoClear = false;
 renderer.info.autoReset = false;
 let shotsSeen = 0;
@@ -2912,7 +3189,7 @@ function startRun(kind, idx) {
   const seed = kind === 'contract' ? 1000 + idx * 7919 : kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
-  fx.clear(); gas.clear(); arsenal.reset(); tally.clear(); streak.reset();
+  fx.clear(); gas.clear(); arsenal.reset(); tally.clear(); streak.reset(); night.reset();
   rats.escaped = 0; shopReady = false;
   sprayCd = 0;
   player.reset(world.spawn.x, world.spawn.z, maxHp());
@@ -3409,7 +3686,7 @@ function play(dt, time) {
   player.aimPitch = Math.max(-0.9, Math.min(0.9, -view.pitch));
   const gun = ownedGuns()[toolIdx];
   if (arsenal.update(dt, gun, firing, view.eye, tip, aim, world, statsOf(gun)) > 0) hitMarker();
-  if (arsenal.shots !== shotsSeen) { shotsSeen = arsenal.shots; vm.shoot(); }
+  if (arsenal.shots !== shotsSeen) { shotsSeen = arsenal.shots; vm.shoot(); night.muzzle(tip); }
 
   for (const n of world.nests) if (n.alive && n.bar.visible) n.bar.quaternion.copy(camera.quaternion);
 
@@ -3433,8 +3710,7 @@ function tick(dt, time) {
     waveBody.update(mode === 'play' ? dt : 0, waves.w);
     if (mode !== 'play') view.update(player.pos, dt);
     if (mode !== 'paused') player.animate(mode === 'play' ? 0 : dt, mode === 'play');
-    sun.position.set(player.pos.x + 75, 95, player.pos.z + 35);
-    sun.target.position.set(player.pos.x, 0, player.pos.z);
+    night.update(mode === 'play' ? dt : 0, world, player.pos, view.eye, aim);
     renderer.clear();
     renderer.render(scene, camera);
     if (mode === 'play' || mode === 'paused' || mode === 'shop') { renderer.clearDepth(); renderer.render(vm.scene, camera); }

@@ -365,7 +365,7 @@ const SPRAY = { cooldown: 25, radius: 8, duration: 9, range: 28 };
 
 // Rat wave: when `form` rats are hunting you at once (per job), they mass up gatherDist studs down the street and
 // charge in a straight line; below form × disperse the pack breaks up. Then a `rest`-second break (skippable).
-const WAVE = { form: [30, 50, 80, 110], survivalForm: 70, disperse: 0.5, rest: 30, gatherDist: 32, gatherMax: 6, joinRange: 70, speed: 21, height: 4.2 };
+const WAVE = { form: [30, 50, 80, 110], survivalForm: 70, disperse: 0.5, rest: 30, regroup: 12, gatherDist: 32, gatherMax: 6, joinRange: 70, speed: 21, height: 4.2 };
 
 // Each job is one city block closed off at both ends. trash = how much garbage is piled on the sidewalks (0..1).
 const CONTRACTS = [
@@ -2003,12 +2003,22 @@ class Gas {
 
 // ---- wave.js ----
 
+// Cross-section of a breaking wave, back base → crest → curling lip → concave face. v runs along the charge
+// (−0.5..0.5 of the depth), h is 0..1 of the height. wavebody.js skins it; pack rats sit on it.
+const CREST = [[-0.5, 0], [-0.3, 0.3], [-0.05, 0.68], [0.18, 0.93], [0.33, 1], [0.46, 0.9], [0.53, 0.7], [0.45, 0.5], [0.37, 0.3], [0.41, 0.1], [0.47, 0]];
+function waveProfile(s) {
+  const f = Math.min(0.9999, Math.max(0, s)) * (CREST.length - 1), k = Math.floor(f), t = f - k;
+  const p0 = CREST[Math.max(0, k - 1)], p1 = CREST[k], p2 = CREST[k + 1], p3 = CREST[Math.min(CREST.length - 1, k + 2)];
+  const cr = (a, b, c, d) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+  return { v: cr(p0[0], p1[0], p2[0], p3[0]), h: Math.max(0, cr(p0[1], p1[1], p2[1], p3[1])) };
+}
+
 // Rat waves form out of the horde itself: once enough rats are hunting you, they pull back into one tight
 // pack down the street, rear up, and charge in a straight line through where you stood. When the pack
-// falls below half that size it breaks up and the survivors attack as normal. Every wave is followed by a
-// skippable break in which nests stop producing rats.
+// falls below half that size it breaks up and the survivors attack as normal. Survival rounds end with a
+// skippable break (rest()) in which spawning holds off.
 class WaveDirector {
-  constructor(rats, fx, sfx) { this.rats = rats; this.fx = fx; this.sfx = sfx; this.w = null; this.restT = 0; this.form = Infinity; }
+  constructor(rats, fx, sfx) { this.rats = rats; this.fx = fx; this.sfx = sfx; this.w = null; this.restT = 0; this.cool = 0; this.form = Infinity; }
 
   get resting() { return this.restT > 0; }
   rest() { this.restT = WAVE.rest; }
@@ -2016,7 +2026,7 @@ class WaveDirector {
 
   reset(run) {
     this.end();
-    this.restT = 0;
+    this.restT = 0; this.cool = 0;
     this.form = run.kind === 'contract' ? WAVE.form[run.idx] : run.kind === 'survival' ? WAVE.survivalForm : Infinity;
   }
 
@@ -2043,14 +2053,14 @@ class WaveDirector {
     const gx = Math.max(world.W / 2 - 14, Math.min(world.W / 2 + 14, cx));
     let dx = p.x - gx, dz = p.z - gz;
     const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-    // Packs tighter than the horde ever crowds on its own, so the pile reads as one mass.
-    const width = Math.max(6, Math.min(14, Math.sqrt(n) * 0.9)), depth = width * 0.6;
-    const w = { cx: gx, cz: gz, dx, dz, px: -dz, pz: dx, speed: 0, lift: 0.2, t: 0, phase: 'gather', travel: 0, maxTravel: l + 40 };
+    // Bigger packs make a wider, taller wave; every rat gets a spot on its skin.
+    const width = Math.max(8, Math.min(18, Math.sqrt(n) * 1.1)), depth = width * 0.55;
+    const height = Math.max(3.5, Math.min(7.5, 2.5 + Math.sqrt(n) * 0.35));
+    const w = { cx: gx, cz: gz, dx, dz, px: -dz, pz: dx, speed: 0, lift: 0.2, t: 0, phase: 'gather', travel: 0, maxTravel: l + 40, width, depth, height };
     for (let i = 0; i < r.n; i++) {
       if (!joins(i)) continue;
-      const u = (Math.random() - 0.5) * width, v = (Math.random() - 0.5) * depth;
-      const across = 1 - (2 * u / width) ** 2, front = 0.35 + 0.65 * (v / depth + 0.5);
-      r.wu[i] = u; r.wv[i] = v; r.wh[i] = WAVE.height * across * front * Math.sqrt(Math.random());
+      const f = Math.random(), taper = Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2)), p = waveProfile(Math.random());
+      r.wu[i] = (f - 0.5) * width; r.wv[i] = p.v * depth * (0.5 + 0.5 * taper); r.wh[i] = p.h * height * taper;
       r.state[i] = INWAVE;
     }
     this.w = w; r.wave = w;
@@ -2066,7 +2076,8 @@ class WaveDirector {
     }
     if (this.restT > 0) { this.restT = Math.max(0, this.restT - dt); return null; }
     const w = this.w;
-    if (!w) return this.rats.huntCount >= this.form ? this.massUp(world, player) : null;
+    // The swarm needs a moment after a wave breaks before it can mass up again; nests keep going meanwhile.
+    if (!w) { this.cool -= dt; return this.cool <= 0 && this.rats.huntCount >= this.form ? this.massUp(world, player) : null; }
     w.t += dt;
     if (w.phase === 'gather') {
       let dx = player.pos.x - w.cx, dz = player.pos.z - w.cz;
@@ -2077,10 +2088,18 @@ class WaveDirector {
       return null;
     }
     w.cx += w.dx * w.speed * dt; w.cz += w.dz * w.speed * dt; w.travel += w.speed * dt;
+    // Dust churned up along the front, and bits flung off the lip.
+    const fx = this.fx;
+    for (let k = 0; k < 3; k++) {
+      const u = (Math.random() - 0.5) * w.width, f = w.depth * 0.45;
+      fx.burst(w.cx + w.px * u + w.dx * f, 0.3, w.cz + w.pz * u + w.dz * f, 1, 0.45, 0.42, 0.38, 5, 4);
+    }
+    { const u = (Math.random() - 0.5) * w.width * 0.8, f = w.depth * 0.53;
+      fx.burst(w.cx + w.px * u + w.dx * f, w.height * 0.75, w.cz + w.pz * u + w.dz * f, 2, 0.18, 0.13, 0.11, 7, 30); }
     const out = w.cx < 2 || w.cz < 2 || w.cx > world.W - 2 || w.cz > world.D - 2;
     if (out || w.travel > w.maxTravel || this.rats.waveCount < this.form * WAVE.disperse) {
-      this.end(); this.rest();
-      return 'The wave broke up! Break time.';
+      this.end(); this.cool = WAVE.regroup;
+      return 'The wave broke up! Finish off the strays.';
     }
     return null;
   }
@@ -2105,6 +2124,96 @@ class WaveDirector {
       if (Math.hypot(r.x[i] - (w.cx + w.px * r.wu[i] + w.dx * r.wv[i]), r.z[i] - (w.cz + w.pz * r.wu[i] + w.dz * r.wv[i])) > 12) r.state[i] = HUNT;
     }
     w.phase = 'charge'; w.speed = WAVE.speed; w.lift = 1;
+  }
+}
+
+// ---- wavebody.js ----
+
+const ACROSS = 22, ALONG = 40;
+
+// A tile of packed rats seen from above: bodies, heads, tails and red eyes, wrapped so it repeats seamlessly.
+function ratPileTexture() {
+  const N = 512, cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#241c18'; g.fillRect(0, 0, N, N);
+  const coats = ['#4a3b32', '#3b302a', '#5a4636', '#2e2724', '#665a50', '#3f342e'];
+  const rat = (x, y, a, s, coat) => {
+    g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);
+    g.strokeStyle = '#8a6a62'; g.lineWidth = 2.2; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(-14, 0); g.quadraticCurveTo(-26, 9, -34, 2); g.stroke();
+    g.fillStyle = coat; g.beginPath(); g.ellipse(0, 0, 15, 8.5, 0, 0, 6.29); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.08)'; g.beginPath(); g.ellipse(-1, -3, 11, 4, 0, 0, 6.29); g.fill();
+    g.fillStyle = coat; g.beginPath(); g.ellipse(15, 0, 7.5, 5.5, 0, 0, 6.29); g.fill();
+    g.fillStyle = '#7a5a56'; g.beginPath(); g.arc(12, -5.5, 3, 0, 6.29); g.arc(12, 5.5, 3, 0, 6.29); g.fill();
+    g.fillStyle = '#ff2a1a'; g.beginPath(); g.arc(18, -2.6, 1.7, 0, 6.29); g.arc(18, 2.6, 1.7, 0, 6.29); g.fill();
+    g.restore();
+  };
+  for (let k = 0; k < 190; k++) {
+    const x = Math.random() * N, y = Math.random() * N, a = Math.random() * 6.29, s = 0.75 + Math.random() * 0.6;
+    const coat = coats[k % coats.length];
+    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) rat(x + ox, y + oy, a, s, coat);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+// The rat wave's body: a curling breaking-wave surface skinned in rats, rolling forward over its crest.
+// The pack's real rats ride on this skin (wave.js puts their slots on the same profile).
+class WaveBody {
+  constructor(scene) {
+    const n = ACROSS * ALONG, idx = [];
+    for (let i = 0; i < ACROSS - 1; i++) for (let j = 0; j < ALONG - 1; j++) {
+      const a = i * ALONG + j, b = a + ALONG;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    this.geo = new THREE.BufferGeometry();
+    this.pos = new Float32Array(n * 3); this.uv = new Float32Array(n * 2);
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2));
+    this.geo.setIndex(idx);
+    this.tex = ratPileTexture();
+    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshLambertMaterial({ map: this.tex, side: THREE.DoubleSide }));
+    this.mesh.castShadow = true; this.mesh.frustumCulled = false; this.mesh.visible = false;
+    scene.add(this.mesh);
+    this.prof = Array.from({ length: ALONG }, (_, j) => waveProfile(j / (ALONG - 1)));
+    this.t = 0; this.cur = null;
+  }
+
+  update(dt, w) {
+    if (!w) { this.mesh.visible = false; this.cur = null; return; }
+    this.mesh.visible = true;
+    this.t += dt;
+    if (w !== this.cur) {
+      // UVs sized so one rat tile spans about 3 studs whatever the wave's size.
+      this.cur = w;
+      let arc = 0;
+      for (let j = 0; j < ALONG; j++) {
+        if (j) arc += Math.hypot((this.prof[j].v - this.prof[j - 1].v) * w.depth, (this.prof[j].h - this.prof[j - 1].h) * w.height);
+        for (let i = 0; i < ACROSS; i++) { const q = (i * ALONG + j) * 2; this.uv[q] = (i / (ACROSS - 1)) * w.width / 3; this.uv[q + 1] = arc / 3; }
+      }
+      this.geo.attributes.uv.needsUpdate = true;
+    }
+    const t = this.t, H = w.height * w.lift, charging = w.phase === 'charge';
+    for (let i = 0; i < ACROSS; i++) {
+      const f = i / (ACROSS - 1), u = (f - 0.5) * w.width, taper = Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2));
+      for (let j = 0; j < ALONG; j++) {
+        const p = this.prof[j], s = j / (ALONG - 1), mid = Math.sin(Math.PI * s);
+        // Churning lumps all over, and a lip that surges and falls back.
+        const churn = Math.sin(t * 7 + u * 1.7 + s * 11) * 0.07 + Math.sin(t * 4.3 - u * 2.3 + s * 6) * 0.05;
+        const lip = s > 0.55 && s < 0.9 ? Math.sin(t * 5 + u * 1.4) * 0.07 * (charging ? 1 : 0.4) : 0;
+        const q = (i * ALONG + j) * 3;
+        this.pos[q] = -u;
+        this.pos[q + 1] = Math.max(0, (p.h + churn * mid) * H * taper);
+        this.pos[q + 2] = (p.v + lip) * w.depth * (0.5 + 0.5 * taper);
+      }
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.computeVertexNormals();
+    this.tex.offset.y -= dt * (charging ? 1.6 : 0.45);
+    this.mesh.position.set(w.cx, 0, w.cz);
+    this.mesh.rotation.y = Math.atan2(w.dx, w.dz);
   }
 }
 
@@ -2241,6 +2350,7 @@ const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
 const waves = new WaveDirector(rats, fx, sfx);
+const waveBody = new WaveBody(scene);
 const player = new Player(scene);
 const view = new FirstPersonCamera(camera);
 const vm = new Viewmodel();
@@ -2745,6 +2855,7 @@ function tick(dt, time) {
   if (world && mode === 'play' && !upright()) play(dt, time);
   if (world) {
     fx.update(mode === 'play' ? dt : 0);
+    waveBody.update(mode === 'play' ? dt : 0, waves.w);
     if (mode !== 'play') view.update(player.pos, dt);
     if (mode !== 'paused') player.animate(mode === 'play' ? 0 : dt, mode === 'play');
     sun.position.set(player.pos.x + 75, 95, player.pos.z + 35);

@@ -141,10 +141,16 @@ body.touch #spray .num { display: none; }
 .shopcols { display: grid; grid-template-columns: 220px 1fr; gap: 14px; margin-top: 4px; }
 #gunList { display: flex; flex-direction: column; gap: 8px; }
 .gun { display: flex; align-items: center; gap: 4px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); text-align: left; font-weight: 800; }
-.gun.on { border-color: var(--accent); background: rgba(0, 162, 255, 0.18); }
+.gun.on, .up.on { border-color: var(--accent); background: rgba(0, 162, 255, 0.18); }
+.ic { width: 44px; height: 44px; flex: none; border-radius: 8px; background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03)); }
+#shopView { display: grid; grid-template-columns: minmax(150px, 260px) 1fr; gap: 12px; align-items: start; }
+.sv { display: block; width: 100%; height: 190px; border-radius: 12px; background: radial-gradient(circle at 50% 45%, #3a4250, #1b1e24); }
+#svInfo { display: flex; flex-direction: column; gap: 8px; }
+.owned { color: var(--muted); font-weight: 800; }
+.up.dim .pay { opacity: 0.55; }
 .gun .gn { flex: 1; font-size: 14px; }
 .gun .gp { font-size: 13px; color: var(--gold); }
-#gunDetail { display: flex; flex-direction: column; gap: 8px; }
+
 .gt { font-size: 22px; font-weight: 800; }
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
 .stats div { background: var(--panel-2); border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -152,16 +158,16 @@ body.touch #spray .num { display: none; }
 .big.buy { margin-top: 0; background: var(--good); color: #062; }
 .big[disabled] { opacity: 0.45; cursor: default; }
 .ups { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
-.up { text-align: left; padding: 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); display: flex; flex-direction: column; gap: 5px; }
+.up { text-align: left; padding: 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); display: flex; align-items: center; gap: 10px; }
+.up > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .up:hover:not([disabled]) { background: rgba(0, 162, 255, 0.18); }
-.up[disabled] { opacity: 0.5; cursor: default; }
 .up .pay { margin-left: 0; }
 .ut { font-weight: 800; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .pips { display: flex; gap: 3px; }
 .pips i { width: 9px; height: 9px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); }
 .pips i.on { background: var(--gold); }
 h3 { margin: 18px 0 8px; font-size: 17px; font-weight: 800; }
-@media (max-width: 640px) { .shopcols { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .shopcols, #shopView { grid-template-columns: 1fr; } }
 
 /* ---------- phones ---------- */
 :root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
@@ -208,11 +214,18 @@ body.touch #ammoNote { font-size: 11px; min-height: 0; }
   .shopcols { grid-template-columns: 190px 1fr; }
   .gun { padding: 9px; }
   .gt { font-size: 18px; }
+  .sv { height: 130px; }
+  .ic { width: 36px; height: 36px; }
   .help { font-size: 12px; margin-top: 10px; }
 }
 
 #break { position: absolute; top: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 16px; border-radius: 10px; background: rgba(0, 0, 0, 0.62); font-weight: 800; font-size: 15px; white-space: nowrap; }
 #break b { color: var(--gold); }
+#pops { position: absolute; inset: 0; overflow: hidden; }
+.pop { position: absolute; left: 0; top: 0; opacity: 0; font-weight: 900; font-size: 17px; color: #7dff6a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; will-change: transform; }
+#btnAuto { position: absolute; top: 40px; left: 12px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.55); color: var(--muted); font-weight: 800; font-size: 12px; }
+#btnAuto.on { color: #0b0d10; background: #7dff6a; border-color: #7dff6a; }
+body.touch #btnAuto { top: calc(var(--st) + 52px); left: calc(var(--sl) + 10px); }
 #btnSkip { pointer-events: auto; border: 0; border-radius: 8px; padding: 7px 14px; background: var(--accent); font-weight: 800; font-size: 14px; }
 body.touch #break { top: calc(var(--st) + 92px); font-size: 13px; }
 body.touch #btnSkip { padding: 9px 16px; }
@@ -238,13 +251,15 @@ body.touch #btnSkip { padding: 9px 16px; }
   <button id="btnPause" class="iconbtn" aria-label="Pause">II</button>
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop">$</button>
   <div id="ammo"><b id="ammoN"></b><span id="ammoM"></span><div id="ammoNote"></div></div>
+  <div id="pops"></div>
   <div id="toast"></div>
-  <div id="break" class="hidden"><span>Break · rats regroup in <b id="breakT">30</b>s</span><button id="btnSkip">Skip<span class="desk"> (N)</span></button></div>
+  <button id="btnAuto" class="hidden">AUTO ROUNDS<span class="desk"> (T)</span></button>
+  <div id="break" class="hidden"><span>Break · next round in <b id="breakT">30</b>s</span><button id="btnSkip">Skip<span class="desk"> (N)</span></button></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="bar"><div id="hotbar"></div>
     <button id="spray"><span class="num">Q</span><span class="dot" style="background:#7dff6a"></span><span class="nm"><span class="desk">Exterminator Spray</span><span class="mob">SPRAY</span></span><div id="sprayCd"></div><div id="sprayT"></div></button>
   </div>
-  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · 1–4 guns · R reload · Q spray · B shop · N skip break · Esc pause</div>
+  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · 1–4 guns · R reload · Q spray · B shop · N skip break · T auto rounds · Esc pause</div>
   <div id="touchui">
     <div id="stick"><div id="knob"></div></div>
     <button id="btnFire" class="tbtn">FIRE</button>
@@ -278,8 +293,10 @@ body.touch #btnSkip { padding: 9px 16px; }
     <div class="head"><h2>Shop</h2><div class="cash" id="sMoney">$0</div></div>
     <div class="shopcols">
       <div id="gunList"></div>
-      <div id="gunDetail"></div>
+      <div id="shopView"><div id="svInfo"></div></div>
     </div>
+    <h3>Gun upgrades</h3>
+    <div id="gunUps" class="ups"></div>
     <h3>Gear</h3>
     <div id="gearList" class="ups"></div>
     <button id="sClose" class="big">Back</button>
@@ -322,10 +339,9 @@ const STOMP = { radius: 2.8, scare: 7, minAir: 0.3 };
 const RAT = {
   speed: 8.5, speedVar: 2, idleSpeed: 3,
   hp: 1,
-  biteRange: 1.7, biteDps: 1.1, maxBiters: 12,
+  biteRange: 1.7, biteDps: 1.45, maxBiters: 12,
   aggroRange: 22, noiseRange: 30,
-  layer: 0.42, crowdBase: 4, crowdPerLayer: 2, maxLayers: 16,
-  climbRate: 4, sepChecks: 8, sepDist: 0.85,
+  sepChecks: 8, sepDist: 0.85,
 };
 
 // Every gun fires nails (or rivets) from a magazine. upMul scales its upgrade prices; multiStep is nails added per Multi Shot level.
@@ -1196,6 +1212,8 @@ class FirstPersonCamera {
 
 // First-person arms and gun as R6 blocks. They live in their own scene, drawn after the world with the
 // depth cleared, so they never sink into a wall you are hugging.
+const WAND_TIME = 1.1;
+
 class Viewmodel {
   constructor() {
     this.scene = new THREE.Scene();
@@ -1217,6 +1235,26 @@ class Viewmodel {
     this.lArm = beam(new THREE.Vector3(-0.3, -0.42, -0.1), new THREE.Vector3(-0.04, -0.1, -0.6), 0.17, yellow);
     this.tip = new THREE.Object3D(); this.tip.position.set(0, 0.03, -1.22); this.hold.add(this.tip);
     this.kick = 0; this.bobT = 0; this.ads = 0;
+    // The exterminator's spray wand: a canister in the left hand with a long nozzle, waved in front of you.
+    this.wand = new THREE.Group(); this.wand.visible = false; this.root.add(this.wand);
+    const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); this.wand.add(o); return o; };
+    part(new THREE.BoxGeometry(0.11, 0.11, 0.42), yellow, 0, -0.07, 0.2);
+    part(new THREE.CylinderGeometry(0.065, 0.065, 0.24, 10), lam(0x3f9b3a), 0, 0.02, 0);
+    part(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8), dark, 0, 0.16, 0);
+    part(new THREE.BoxGeometry(0.025, 0.025, 0.5), dark, 0, 0.16, -0.27);
+    part(new THREE.CylinderGeometry(0.018, 0.035, 0.07, 8), lam(0xc9a13b), 0, 0.16, -0.54).rotation.x = Math.PI / 2;
+    this.wandTip = new THREE.Object3D(); this.wandTip.position.set(0, 0.16, -0.6); this.wand.add(this.wandTip);
+    this.wandT = 0;
+  }
+  sprayWave() { this.wandT = WAND_TIME; }
+  // While the wand is mid-sweep, writes its nozzle position and pointing direction and returns true.
+  wandSpraying(pos, dir) {
+    const e = WAND_TIME - this.wandT;
+    if (this.wandT <= 0 || e < 0.15 || e > WAND_TIME - 0.2) return false;
+    this.wand.updateMatrixWorld(true);
+    this.wandTip.getWorldPosition(pos);
+    this.wandTip.getWorldDirection(dir).negate();
+    return true;
   }
   setAccent(hex) { this.accent.color.setHex(hex); }
   shoot() { this.kick = Math.min(1, this.kick + 0.55); }
@@ -1229,6 +1267,14 @@ class Viewmodel {
     const a = this.ads;
     this.hold.position.set(0.34 * (1 - a) + Math.sin(this.bobT) * 0.025 * bob, -0.3 + 0.17 * a - Math.abs(Math.cos(this.bobT)) * 0.025 * bob, -0.62 + 0.1 * a + this.kick * 0.1);
     this.hold.rotation.set(this.kick * 0.09, 0, 0);
+    this.wandT = Math.max(0, this.wandT - dt);
+    this.wand.visible = this.wandT > 0; this.lArm.visible = !this.wand.visible;
+    if (this.wand.visible) {
+      // Up from below, two side-to-side sweeps, back down.
+      const e = WAND_TIME - this.wandT, up = Math.min(1, e / 0.18, this.wandT / 0.2), sw = Math.sin(e * 11);
+      this.wand.position.set(-0.22 + sw * 0.07, -0.62 + 0.32 * up, -0.48);
+      this.wand.rotation.set(0.05 + (1 - up) * 0.7, sw * 0.4, sw * 0.12);
+    }
   }
   tipWorld(out) { this.root.updateMatrixWorld(true); return this.tip.getWorldPosition(out); }
 }
@@ -1257,12 +1303,12 @@ class Rats {
     this.n = 0;
     const F = () => new Float32Array(N);
     this.x = F(); this.y = F(); this.z = F(); this.vx = F(); this.vz = F(); this.yaw = F();
-    this.hp = F(); this.timer = F(); this.ax = F(); this.az = F(); this.rank = F(); this.size = F();
-    this.speed = F(); this.phase = F(); this.climb = F(); this.cr = F(); this.cg = F(); this.cb = F();
+    this.hp = F(); this.timer = F(); this.ax = F(); this.az = F(); this.size = F();
+    this.speed = F(); this.phase = F(); this.cr = F(); this.cg = F(); this.cb = F();
     // Wave slot (across, along, height) and fire: seconds left burning, how many more rats it may light.
     this.wu = F(); this.wv = F(); this.wh = F(); this.burn = F(); this.gen = F();
     this.state = new Uint8Array(N); this.dead = new Uint8Array(N); this.cell = new Int32Array(N);
-    this.floats = [this.x, this.y, this.z, this.vx, this.vz, this.yaw, this.hp, this.timer, this.ax, this.az, this.rank, this.size, this.speed, this.phase, this.climb, this.cr, this.cg, this.cb, this.wu, this.wv, this.wh, this.burn, this.gen];
+    this.floats = [this.x, this.y, this.z, this.vx, this.vz, this.yaw, this.hp, this.timer, this.ax, this.az, this.size, this.speed, this.phase, this.cr, this.cg, this.cb, this.wu, this.wv, this.wh, this.burn, this.gen];
     this.cellCount = null; this.cellStart = null; this.items = new Int32Array(N); this.alarm = null;
     this.noises = [];
     this.biters = 0;
@@ -1295,8 +1341,8 @@ class Rats {
     const i = this.n++;
     this.x[i] = x; this.y[i] = y; this.z[i] = z; this.vx[i] = 0; this.vz[i] = 0; this.yaw[i] = R() * 6.28;
     this.hp[i] = RAT.hp; this.timer[i] = 0; this.ax[i] = ax; this.az[i] = az;
-    this.rank[i] = R(); this.size[i] = 0.85 + R() * 0.4; this.speed[i] = RAT.speed + (R() - 0.5) * 2 * RAT.speedVar;
-    this.phase[i] = R() * 6.28; this.climb[i] = 0; this.state[i] = state; this.dead[i] = 0;
+    this.size[i] = 0.85 + R() * 0.4; this.speed[i] = RAT.speed + (R() - 0.5) * 2 * RAT.speedVar;
+    this.phase[i] = R() * 6.28; this.state[i] = state; this.dead[i] = 0;
     this.wu[i] = 0; this.wv[i] = 0; this.wh[i] = 0; this.burn[i] = 0; this.gen[i] = 0;
     const c = COATS[Math.floor(R() * COATS.length)], v = 0.9 + R() * 0.2;
     this.cr[i] = c[0] * v; this.cg[i] = c[1] * v; this.cb[i] = c[2] * v;
@@ -1488,7 +1534,7 @@ class Rats {
           }
         }
       }
-      // Keep out of the player's body so they mob around and climb instead of overlapping.
+      // Keep out of the player's body so they mob around it instead of overlapping.
       if (d2p < 1.44 && y < py + 4) { const d = Math.sqrt(d2p) + 1e-4; x -= (dpx / d) * (1.2 - d); z -= (dpz / d) * (1.2 - d); }
       // Shoves skip the walk check below, and a rat shoved into a wall has no path back out.
       const free = (nx, nz) => {
@@ -1500,13 +1546,12 @@ class Rats {
       if (z !== this.z[i] && !free(x, z)) z = this.z[i];
 
       // Move one axis at a time against walls and furniture edges.
-      let pressed = false;
       const tryMove = (nx, nz) => {
         if (nx < 0.4 || nz < 0.4 || nx > world.W - 0.4 || nz > world.D - 0.4) return false;
         const k = world.cellOf(nx, nz);
         if (blocked[k]) return false;
-        if (hgt[k] > y + 0.6) { pressed = true; return false; }
-        if (hgt[k] > y) { y = hgt[k]; this.climb[i] = 0; }
+        if (hgt[k] > y + 0.6) return false;
+        if (hgt[k] > y) y = hgt[k];
         return true;
       };
       const mvx = x + this.vx[i] * dt, mvz = z + this.vz[i] * dt;
@@ -1532,13 +1577,9 @@ class Rats {
         if (!okZ) this.vz[i] *= 0.3;
       }
 
-      // Pile up: dense cells stack rats by rank, and rats shoved against a ledge climb the ones below.
-      const k = world.cellOf(x, z);
-      const g = hgt[k];
-      if (pressed && dens >= 3) this.climb[i] = Math.min(9, this.climb[i] + RAT.climbRate * dt * (0.4 + this.rank[i]));
-      else this.climb[i] = Math.max(0, this.climb[i] - 1.5 * dt);
-      const levels = Math.min(RAT.maxLayers, Math.max(0, (dens - RAT.crowdBase) / RAT.crowdPerLayer));
-      const target = st === INWAVE ? g + this.wh[i] * wave.lift : g + Math.max(levels * RAT.layer * this.rank[i], this.climb[i]);
+      // Rats crowd on the ground; only a wave lifts them off it.
+      const g = hgt[world.cellOf(x, z)];
+      const target = st === INWAVE ? g + this.wh[i] * wave.lift : g;
       if (y < target) y = Math.min(target, y + 9 * dt); else y = Math.max(target, y - 16 * dt);
       if (y < g) y = g;
 
@@ -1594,7 +1635,8 @@ class FX {
     this.corpse = new THREE.InstancedMesh(ratModel.parts[0].geo, new THREE.MeshLambertMaterial({ map: ratModel.parts[0].mat.map, color: 0x5a4a46 }), CORPSES);
     this.corpse.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.corpse.frustumCulled = false;
-    this.cLife = new Float32Array(CORPSES); this.cData = new Float32Array(CORPSES * 5); this.cHead = 0;
+    this.cLife = new Float32Array(CORPSES); this.cData = new Float32Array(CORPSES * 5); this.cVy = new Float32Array(CORPSES); this.cFloor = new Float32Array(CORPSES); this.cHead = 0;
+    this.groundAt = () => 0;
 
     const sg = new THREE.CircleGeometry(0.6, 9); sg.rotateX(-Math.PI / 2);
     this.splat = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ color: 0x5c0d0d, polygonOffset: true, polygonOffsetFactor: -2 }), SPLATS);
@@ -1633,9 +1675,12 @@ class FX {
 
   ratDeath(x, y, z, yaw, size) {
     const i = this.cHead; this.cHead = (i + 1) % CORPSES;
-    this.cLife[i] = 7; const d = this.cData; d[i * 5] = x; d[i * 5 + 1] = y; d[i * 5 + 2] = z; d[i * 5 + 3] = yaw; d[i * 5 + 4] = size;
+    // A rat killed in the air (a wave, a car roof edge) drops; its blood lands on whatever is below it.
+    const floor = this.groundAt(x, z);
+    this.cLife[i] = 7; const d = this.cData; d[i * 5] = x; d[i * 5 + 1] = Math.max(y, floor); d[i * 5 + 2] = z; d[i * 5 + 3] = yaw; d[i * 5 + 4] = size;
+    this.cVy[i] = 0; this.cFloor[i] = floor;
     const s = this.sHead; this.sHead = (s + 1) % SPLATS;
-    this.sLife[s] = 14; const e = this.sData; e[s * 4] = x; e[s * 4 + 1] = y + 0.03; e[s * 4 + 2] = z; e[s * 4 + 3] = 0.6 + Math.random() * 0.9;
+    this.sLife[s] = 14; const e = this.sData; e[s * 4] = x; e[s * 4 + 1] = floor + 0.03; e[s * 4 + 2] = z; e[s * 4 + 3] = 0.6 + Math.random() * 0.9;
     this.burst(x, y + 0.4, z, 6, 0.55, 0.05, 0.05, 7, 40);
   }
 
@@ -1674,6 +1719,10 @@ class FX {
       if (this.cLife[i] <= 0) continue;
       this.cLife[i] -= dt;
       const d = this.cData, s = d[i * 5 + 4], sink = Math.max(0, 1.5 - this.cLife[i]) * 0.5;
+      if (d[i * 5 + 1] > this.cFloor[i]) {
+        this.cVy[i] -= 60 * dt;
+        d[i * 5 + 1] = Math.max(this.cFloor[i], d[i * 5 + 1] + this.cVy[i] * dt);
+      }
       if (this.cLife[i] <= 0) tmp.makeScale(0, 0, 0);
       else {
         tmp.makeRotationZ(Math.PI); rot.makeRotationY(d[i * 5 + 3]); tmp.premultiply(rot);
@@ -2217,17 +2266,223 @@ class WaveBody {
   }
 }
 
+// ---- popups.js ----
+
+const POP_COUNT = 32, POP_LIFE = 0.9;
+
+// "+$1" labels that rise off each killed rat. A fixed pool of divs, recycled oldest-first.
+class MoneyPops {
+  constructor(el) {
+    this.items = Array.from({ length: POP_COUNT }, () => {
+      const div = document.createElement('div');
+      div.className = 'pop'; el.appendChild(div);
+      return { div, x: 0, y: 0, z: 0, t: 0 };
+    });
+    this.head = 0; this.v = new THREE.Vector3();
+  }
+
+  add(x, y, z, text) {
+    const p = this.items[this.head]; this.head = (this.head + 1) % POP_COUNT;
+    p.x = x + (Math.random() - 0.5) * 0.4; p.y = y; p.z = z; p.t = POP_LIFE;
+    p.div.textContent = text;
+  }
+
+  clear() { for (const p of this.items) { p.t = 0; p.div.style.opacity = 0; } }
+
+  update(dt, camera) {
+    const w = innerWidth, h = innerHeight;
+    for (const p of this.items) {
+      if (p.t <= 0) continue;
+      p.t -= dt;
+      const v = this.v.set(p.x, p.y + (POP_LIFE - p.t) * 1.8, p.z).project(camera);
+      if (p.t <= 0 || v.z > 1) { p.div.style.opacity = 0; continue; }
+      const grow = Math.min(1, (POP_LIFE - p.t) / 0.12);
+      p.div.style.opacity = Math.min(1, p.t / 0.3);
+      p.div.style.transform = `translate(${(v.x + 1) * 0.5 * w}px, ${(1 - v.y) * 0.5 * h}px) translate(-50%, -50%) scale(${0.6 + 0.4 * grow})`;
+    }
+  }
+}
+
+// ---- shopview.js ----
+
+const SV_ICON = 96;
+const svMat = (hex, glow) => new THREE.MeshLambertMaterial({ color: hex, emissive: glow || 0x000000 });
+const STEEL = svMat(0xb9bec6), DARKGREY = svMat(0x3a3d42), BLACK = svMat(0x1e2023), BRASS = svMat(0xc9a13b);
+
+function svBox(g, w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; }
+// A cylinder lying along Z (barrels, nails).
+function svTube(g, r1, r2, len, m, x, y, z, seg = 12) {
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, seg), m);
+  o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o;
+}
+function svNail(g, len, m, x, y, z, ry = 0) {
+  const n = new THREE.Group(); n.position.set(x, y, z); n.rotation.y = ry; g.add(n);
+  svTube(n, 0.035, 0.035, len, m, 0, 0, 0, 8);
+  svTube(n, 0.1, 0.1, 0.035, m, 0, 0, len / 2, 14);
+  svTube(n, 0.035, 0.001, 0.12, m, 0, 0, -len / 2 - 0.06, 8);
+  return n;
+}
+function svClock(g, x, y, z, s) {
+  const c = new THREE.Group(); c.position.set(x, y, z); c.scale.setScalar(s); g.add(c);
+  const face = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.12, 24), svMat(0xf2f2ee)); face.rotation.x = Math.PI / 2; c.add(face);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.06, 8, 28), svMat(0x2f8f3a)); c.add(ring);
+  svBox(c, 0.05, 0.34, 0.03, BLACK, 0, 0.14, 0.08);
+  svBox(c, 0.24, 0.05, 0.03, BLACK, 0.1, 0, 0.08);
+  svBox(c, 0.14, 0.12, 0.12, svMat(0x2f8f3a), 0, 0.62, 0);
+  return c;
+}
+function svCanister(g, x, y, z) {
+  const c = new THREE.Group(); c.position.set(x, y, z); g.add(c);
+  c.add(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.9, 16), svMat(0x3f9b3a)));
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), svMat(0x3f9b3a)); top.position.y = 0.45; c.add(top);
+  svBox(c, 0.08, 0.14, 0.08, BLACK, 0, 0.78, 0);
+  svBox(c, 0.29 * 2 + 0.01, 0.22, 0.02, svMat(0xf5cd30), 0, 0.05, 0.27);
+  return c;
+}
+
+// One block model per thing the shop sells, built from boxes like the rest of the game.
+const SV_BUILD = {
+  gun(g, color, kind) {
+    const acc = svMat(new THREE.Color(color).getHex());
+    svBox(g, 0.32, 0.36, 1.1, DARKGREY, 0, 0, 0);
+    svBox(g, 0.34, 0.12, 0.6, acc, 0, 0.2, 0.1);
+    svBox(g, 0.2, 0.5, 0.24, BLACK, 0, -0.36, 0.32).rotation.x = -0.25;
+    if (kind === 'nail') {
+      svTube(g, 0.06, 0.06, 0.5, BLACK, 0, 0.05, -0.75);
+      svBox(g, 0.12, 0.3, 0.5, svMat(0x9aa0a8), 0, -0.3, -0.25);
+    } else if (kind === 'scatter') {
+      svTube(g, 0.08, 0.08, 0.9, BLACK, -0.09, 0.06, -0.9);
+      svTube(g, 0.08, 0.08, 0.9, BLACK, 0.09, 0.06, -0.9);
+      svBox(g, 0.3, 0.16, 0.36, acc, 0, -0.1, -0.85);
+    } else if (kind === 'rivet') {
+      svTube(g, 0.2, 0.2, 0.8, BLACK, 0, 0.04, -0.85, 16);
+      svTube(g, 0.24, 0.24, 0.12, acc, 0, 0.04, -1.2, 16);
+      svTube(g, 0.24, 0.24, 0.3, acc, 0, -0.25, -0.1, 12).rotation.set(0, 0, Math.PI / 2);
+    } else {
+      for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; svTube(g, 0.05, 0.05, 1.1, BLACK, Math.cos(a) * 0.13, 0.05 + Math.sin(a) * 0.13, -1.05, 8); }
+      svTube(g, 0.2, 0.2, 0.08, acc, 0, 0.05, -1.4, 16);
+      svBox(g, 0.42, 0.42, 0.4, acc, 0, 0, 0.6);
+      svBox(g, 0.5, 0.5, 0.2, BLACK, 0, -0.45, -0.1);
+    }
+  },
+  mag(g) {
+    svBox(g, 0.36, 0.9, 0.5, DARKGREY, 0, 0, 0);
+    svBox(g, 0.38, 0.12, 0.52, svMat(0xffd84a), 0, -0.4, 0);
+    for (let k = 0; k < 5; k++) svNail(g, 0.6, STEEL, 0, 0.5 + k * 0.001, -0.2 + k * 0.1).rotation.x = -Math.PI / 2;
+  },
+  rate(g) {
+    svClock(g, 0, 0, 0, 1);
+    for (let k = 0; k < 3; k++) svBox(g, 0.45 - k * 0.1, 0.05, 0.05, svMat(0xffd84a), -0.85 - k * 0.05, 0.25 - k * 0.25, 0);
+  },
+  multi(g) { for (const a of [-0.35, 0, 0.35]) svNail(g, 1.1, STEEL, 0, 0, 0, a); },
+  heat(g) {
+    svNail(g, 1.2, svMat(0xff7a2a, 0xc43a00), 0, 0, 0);
+    for (const [x, z, h] of [[0, -0.2, 0.6], [0.12, 0.2, 0.45], [-0.12, 0.05, 0.5]]) {
+      const f = new THREE.Mesh(new THREE.ConeGeometry(0.14, h, 8), svMat(0xffb02a, 0xff6a00)); f.position.set(x, h / 2 + 0.05, z); g.add(f);
+    }
+  },
+  pierce(g) {
+    svBox(g, 0.7, 0.7, 0.3, svMat(0x9b6b3e), 0, 0, 0);
+    svNail(g, 2, STEEL, 0, 0, 0, 0.25);
+  },
+  health(g) {
+    const denim = svMat(0x2f5fa8);
+    svBox(g, 0.8, 0.7, 0.3, denim, 0, 0.3, 0);
+    svBox(g, 0.36, 0.9, 0.3, denim, -0.21, -0.5, 0);
+    svBox(g, 0.36, 0.9, 0.3, denim, 0.21, -0.5, 0);
+    svBox(g, 0.12, 0.5, 0.05, denim, -0.3, 0.85, 0.1);
+    svBox(g, 0.12, 0.5, 0.05, denim, 0.3, 0.85, 0.1);
+    svBox(g, 0.3, 0.24, 0.04, svMat(0x244b86), 0, 0.35, 0.17);
+    for (const x of [-0.3, 0.3]) svBox(g, 0.08, 0.08, 0.04, BRASS, x, 0.62, 0.17);
+  },
+  cloud(g) {
+    svCanister(g, -0.5, -0.1, 0);
+    const puff = new THREE.MeshLambertMaterial({ color: 0x9cff7a, transparent: true, opacity: 0.85 });
+    for (const [x, y, r] of [[0.25, 0.45, 0.32], [0.65, 0.3, 0.4], [0.45, 0.75, 0.3], [0.95, 0.65, 0.28]]) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), puff); s.position.set(x, y, 0); g.add(s);
+    }
+  },
+  linger(g) { svCanister(g, -0.35, 0, 0); svClock(g, 0.45, 0.2, 0.1, 0.7); },
+};
+
+// Renders the shop's 3D preview (a slowly turning model) and the item icons, from one small WebGL canvas.
+class ShopView {
+  constructor(items) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.canvas = this.renderer.domElement; this.canvas.className = 'sv';
+    this.scene = new THREE.Scene();
+    this.scene.add(new THREE.HemisphereLight(0xeef4ff, 0x4a4038, 2.2));
+    const key = new THREE.DirectionalLight(0xfff0d8, 1.6); key.position.set(2, 3, 3); this.scene.add(key);
+    this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+    this.cam.position.set(2.6, 1.5, 3.4); this.cam.lookAt(0, 0, 0);
+    this.models = {};
+    for (const it of items) this.models[it.key] = this.build(it);
+    this.icons = {};
+    for (const it of items) this.icons[it.key] = this.snap(it.key);
+    this.key = null; this.spin = 0; this.raf = 0;
+  }
+
+  // Centred and scaled to a common size, so every model fills the frame the same way.
+  build(it) {
+    const inner = new THREE.Group(), outer = new THREE.Group();
+    SV_BUILD[it.kind](inner, it.color, it.id);
+    const box = new THREE.Box3().setFromObject(inner), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    inner.position.sub(c);
+    outer.add(inner); outer.scale.setScalar(1.7 / Math.max(size.x, size.y, size.z));
+    return outer;
+  }
+
+  draw(key, w, h, turn) {
+    const m = this.models[key];
+    this.scene.add(m); m.rotation.y = turn;
+    if (this.size !== w * 10000 + h) { this.size = w * 10000 + h; this.renderer.setSize(w, h, false); }
+    this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+    this.renderer.render(this.scene, this.cam);
+    this.scene.remove(m);
+  }
+
+  snap(key) { this.draw(key, SV_ICON, SV_ICON, -0.5); return this.canvas.toDataURL(); }
+
+  show(key) { this.key = key; this.spin = -0.5; }
+
+  start() {
+    if (this.raf) return;
+    let last = performance.now();
+    const loop = (now) => {
+      this.raf = requestAnimationFrame(loop);
+      this.spin += Math.min(0.05, (now - last) / 1000) * 0.9; last = now;
+      if (this.key && this.canvas.isConnected) {
+        const r = this.canvas.getBoundingClientRect();
+        if (r.width > 0) this.draw(this.key, Math.round(r.width), Math.round(r.height), this.spin);
+      }
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  stop() { cancelAnimationFrame(this.raf); this.raf = 0; }
+}
+
 // ---- shop.js ----
 
 const gunUpCost = (g, u, l) => Math.round(u.base * g.upMul * Math.pow(1.6, l));
 const gearCost = (u, l) => Math.round(u.base * Math.pow(1.6, l));
 const pips = (l, max) => Array.from({ length: max }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('');
 
-// The shop overlay, used from the job menu and mid-job (B). onChange runs after every purchase.
+// The shop overlay, used from the job menu and mid-job (B). Tapping anything shows it turning in 3D with its
+// details and a buy button; onChange runs after every purchase.
 function createShop(save, persist, onChange) {
   const $ = (id) => document.getElementById(id);
-  let sel = 'nail';
+  const view = new ShopView([
+    ...GUNS.map((g) => ({ key: 'gun:' + g.id, kind: 'gun', id: g.id, color: g.color })),
+    ...GUN_UPS.map((u) => ({ key: 'up:' + u.id, kind: u.id })),
+    ...GEAR_UPS.map((u) => ({ key: 'gear:' + u.id, kind: u.id })),
+  ]);
+  $('shopView').prepend(view.canvas);
+  let sel = 'nail', item = 'gun:nail';
   const gunLvl = (g, id) => (save.gunUp[g.id] || {})[id] || 0;
+  const icon = (key) => `<img class="ic" src="${view.icons[key]}" alt="">`;
 
   function statLine(g) {
     const up = save.gunUp[g.id] || {}, s = gunStats(g, up);
@@ -2237,50 +2492,72 @@ function createShop(save, persist, onChange) {
     return rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
   }
 
+  // What the preview shows for the selected item: title, text, and its buy button's label and state.
+  function detail(g) {
+    const [kind, id] = item.split(':'), own = save.owned[g.id];
+    if (kind === 'gun') {
+      const x = GUNS.find((q) => q.id === id), has = save.owned[x.id];
+      return { name: x.name, text: x.blurb, stats: statLine(x), act: has ? null : `Buy for $${x.price}`, ok: save.money >= x.price };
+    }
+    if (kind === 'up') {
+      const u = GUN_UPS.find((q) => q.id === id), l = gunLvl(g, u.id), cost = gunUpCost(g, u, l);
+      const act = !own ? 'Buy the gun first' : l >= u.max ? 'Maxed' : `Upgrade for $${cost}`;
+      return { name: `${u.name} · ${g.name}`, text: u.desc, lvl: pips(l, u.max), act, ok: own && l < u.max && save.money >= cost };
+    }
+    const u = GEAR_UPS.find((q) => q.id === id), l = save.up[u.id] || 0, cost = gearCost(u, l);
+    return { name: u.name, text: u.desc, lvl: pips(l, u.max), act: l >= u.max ? 'Maxed' : `Upgrade for $${cost}`, ok: l < u.max && save.money >= cost };
+  }
+
   function render() {
     $('sMoney').textContent = `$${save.money}`;
     const g = GUNS.find((x) => x.id === sel), own = save.owned[g.id];
     $('gunList').innerHTML = GUNS.map((x) => `<button class="gun${x.id === sel ? ' on' : ''}" data-gun="${x.id}">
-      <span class="dot" style="background:${x.color}"></span><span class="gn">${x.name}</span>
+      ${icon('gun:' + x.id)}<span class="gn">${x.name}</span>
       <span class="gp">${save.owned[x.id] ? 'Owned' : '$' + x.price}</span></button>`).join('');
-    $('gunDetail').innerHTML = `<div class="gt"><span class="dot" style="background:${g.color}"></span>${g.name}</div>
-      <div class="cb">${g.blurb}</div><div class="stats">${statLine(g)}</div>
-      ${own ? '' : `<button class="big buy" data-buy="${g.id}" ${save.money < g.price ? 'disabled' : ''}>Buy for $${g.price}</button>`}
-      <div class="ups">${GUN_UPS.map((u) => {
-        const l = gunLvl(g, u.id), max = l >= u.max, cost = gunUpCost(g, u, l);
-        return `<button class="up" data-up="${u.id}" ${!own || max || save.money < cost ? 'disabled' : ''}>
-          <div class="ut">${u.name}<span class="pips">${pips(l, u.max)}</span></div><div class="cb">${u.desc}</div>
-          <div class="pay">${max ? 'Maxed' : own ? '$' + cost : 'Buy the gun first'}</div></button>`;
-      }).join('')}</div>`;
-    $('gearList').innerHTML = GEAR_UPS.map((u) => {
-      const l = save.up[u.id] || 0, max = l >= u.max, cost = gearCost(u, l);
-      return `<button class="up" data-gear="${u.id}" ${max || save.money < cost ? 'disabled' : ''}>
-        <div class="ut">${u.name}<span class="pips">${pips(l, u.max)}</span></div><div class="cb">${u.desc}</div>
-        <div class="pay">${max ? 'Maxed' : '$' + cost}</div></button>`;
+    const d = detail(g);
+    $('svInfo').innerHTML = `<div class="gt">${d.name}</div><div class="cb">${d.text}</div>
+      ${d.lvl ? `<span class="pips">${d.lvl}</span>` : ''}${d.stats ? `<div class="stats">${d.stats}</div>` : ''}
+      ${d.act ? `<button class="big buy" data-act="1" ${d.ok ? '' : 'disabled'}>${d.act}</button>` : '<div class="owned">Owned</div>'}`;
+    const card = (key, u, l, cost, can) => `<button class="up${item === key ? ' on' : ''}${can ? '' : ' dim'}" data-item="${key}">
+      ${icon(key)}<div><div class="ut">${u.name}<span class="pips">${pips(l, u.max)}</span></div>
+      <div class="pay">${l >= u.max ? 'Maxed' : '$' + cost}</div></div></button>`;
+    $('gunUps').innerHTML = GUN_UPS.map((u) => {
+      const l = gunLvl(g, u.id), cost = gunUpCost(g, u, l);
+      return card('up:' + u.id, u, l, cost, own && l < u.max && save.money >= cost);
     }).join('');
+    $('gearList').innerHTML = GEAR_UPS.map((u) => {
+      const l = save.up[u.id] || 0, cost = gearCost(u, l);
+      return card('gear:' + u.id, u, l, cost, l < u.max && save.money >= cost);
+    }).join('');
+    view.show(item);
   }
 
-  const buy = (cost, apply) => {
+  const pay = (cost, apply) => {
     if (save.money < cost) return;
     save.money -= cost; apply(); persist(); render(); onChange();
   };
+  function buySelected() {
+    const [kind, id] = item.split(':'), g = GUNS.find((x) => x.id === sel);
+    if (kind === 'gun') { const x = GUNS.find((q) => q.id === id); if (!save.owned[x.id]) pay(x.price, () => { save.owned[x.id] = true; }); }
+    else if (kind === 'up') {
+      const u = GUN_UPS.find((x) => x.id === id), l = gunLvl(g, u.id);
+      if (save.owned[g.id] && l < u.max) pay(gunUpCost(g, u, l), () => { (save.gunUp[g.id] ||= {})[u.id] = l + 1; });
+    } else {
+      const u = GEAR_UPS.find((x) => x.id === id), l = save.up[u.id] || 0;
+      if (l < u.max) pay(gearCost(u, l), () => { save.up[u.id] = l + 1; });
+    }
+  }
   $('shopPanel').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
-    if (b.dataset.gun) { sel = b.dataset.gun; render(); }
-    else if (b.dataset.buy) { const g = GUNS.find((x) => x.id === b.dataset.buy); buy(g.price, () => { save.owned[g.id] = true; }); }
-    else if (b.dataset.up) {
-      const g = GUNS.find((x) => x.id === sel), u = GUN_UPS.find((x) => x.id === b.dataset.up), l = gunLvl(g, u.id);
-      if (l < u.max) buy(gunUpCost(g, u, l), () => { (save.gunUp[g.id] ||= {})[u.id] = l + 1; });
-    } else if (b.dataset.gear) {
-      const u = GEAR_UPS.find((x) => x.id === b.dataset.gear), l = save.up[u.id] || 0;
-      if (l < u.max) buy(gearCost(u, l), () => { save.up[u.id] = l + 1; });
-    }
+    if (b.dataset.gun) { sel = b.dataset.gun; item = 'gun:' + sel; render(); }
+    else if (b.dataset.item) { item = b.dataset.item; render(); }
+    else if (b.dataset.act) buySelected();
   });
 
   return {
-    open(gunId) { if (gunId) sel = gunId; render(); $('shopPanel').classList.remove('hidden'); },
-    close() { $('shopPanel').classList.add('hidden'); },
+    open(gunId) { if (gunId) { sel = gunId; item = 'gun:' + gunId; } render(); $('shopPanel').classList.remove('hidden'); view.start(); },
+    close() { $('shopPanel').classList.add('hidden'); view.stop(); },
     get isOpen() { return !$('shopPanel').classList.contains('hidden'); },
   };
 }
@@ -2346,6 +2623,8 @@ const sfx = new Sfx();
 const kit = await loadModels();
 const rats = new Rats(scene, kit.rat);
 const fx = new FX(scene, kit.rat);
+fx.groundAt = (x, z) => (world ? world.hgt[world.cellOf(x, z)] : 0);
+const pops = new MoneyPops($('pops'));
 const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
@@ -2354,6 +2633,7 @@ const waveBody = new WaveBody(scene);
 const player = new Player(scene);
 const view = new FirstPersonCamera(camera);
 const vm = new Viewmodel();
+const wandTip = new THREE.Vector3(), wandDir = new THREE.Vector3();
 // First person hides your body from the camera, but it still casts its shadow (layer 1 is shadow-only).
 player.rig.root.traverse((o) => o.layers.set(1));
 sun.shadow.camera.layers.enable(1);
@@ -2366,7 +2646,7 @@ const aim = new THREE.Vector3(), tip = new THREE.Vector3();
 
 rats.onKill = (x, y, z, yaw, s) => {
   fx.ratDeath(x, y, z, yaw, s);
-  if (run) { run.kills++; if (run.kind !== 'stress') { run.earned++; save.money++; } }
+  if (run) { run.kills++; if (run.kind !== 'stress') { run.earned++; save.money++; pops.add(x, y + 1, z, '+$1'); } }
   if (Math.random() < 0.35) sfx.squeak();
 };
 arsenal.onNestDestroyed = () => {
@@ -2413,7 +2693,7 @@ function startRun(kind, idx) {
   const seed = kind === 'contract' ? 1000 + idx * 7919 : kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
-  fx.clear(); gas.clear(); arsenal.reset();
+  fx.clear(); gas.clear(); arsenal.reset(); pops.clear();
   sprayCd = 0;
   player.reset(world.spawn.x, world.spawn.z, maxHp());
   world.updateFlow(player.pos.x, player.pos.z);
@@ -2425,6 +2705,7 @@ function startRun(kind, idx) {
   }
   if (kind === 'stress') for (let k = 0; k < 1000; k++) spawnFar(HUNT);
   waves.reset(run);
+  $('btnAuto').classList.toggle('hidden', kind !== 'survival');
   view.yaw = Math.PI; view.pitch = 0.05;
   toolIdx = 0;
   mode = 'play';
@@ -2502,6 +2783,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyB') openShop();
   if (e.code === 'KeyQ') deploySpray();
   if (e.code === 'KeyN') waves.skip();
+  if (e.code === 'KeyT') toggleAuto();
   if (e.code === 'KeyR') { const g = ownedGuns()[toolIdx]; arsenal.reload(g, statsOf(g)); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -2588,6 +2870,13 @@ $('btnPause').addEventListener('click', togglePause);
 $('btnShop').addEventListener('click', (e) => { e.stopPropagation(); openShop(); });
 $('spray').addEventListener('pointerdown', (e) => { e.stopPropagation(); deploySpray(); });
 $('btnSkip').addEventListener('pointerdown', (e) => { e.stopPropagation(); waves.skip(); });
+$('btnAuto').addEventListener('pointerdown', (e) => { e.stopPropagation(); toggleAuto(); });
+function toggleAuto() {
+  if (!run || run.kind !== 'survival') return;
+  save.autoRounds = !save.autoRounds; persist();
+  if (save.autoRounds) waves.skip();
+  toast(save.autoRounds ? 'Auto rounds ON: rats keep pouring in, no breaks' : 'Auto rounds OFF: a break after each round');
+}
 $('ammo').addEventListener('pointerdown', (e) => { e.stopPropagation(); const g = ownedGuns()[toolIdx]; arsenal.reload(g, statsOf(g)); });
 
 // ---------- shop ----------
@@ -2641,12 +2930,12 @@ function computeAim() {
   aim.set(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t);
   if (touch) assist(o, d);
 }
-// Phones: snap to the rat closest to the crosshair line, within about 7 degrees.
+// Phones: snap to the rat closest to the crosshair line, within about 8.5 degrees.
 function assist(o, d) {
-  let best = 0.993, bi = -1;
+  let best = 0.989, bi = -1;
   for (let i = 0; i < rats.n; i++) {
     const ex = rats.x[i] - o.x, ey = rats.y[i] + 0.3 - o.y, ez = rats.z[i] - o.z, l = Math.hypot(ex, ey, ez);
-    if (l > 55) continue;
+    if (l > 65) continue;
     const c = (ex * d.x + ey * d.y + ez * d.z) / l;
     if (c > best) { best = c; bi = i; }
   }
@@ -2680,6 +2969,8 @@ function hud(dt) {
   $('ammoNote').textContent = arsenal.reloadT > 0 ? 'RELOADING' : arsenal.loaded(g, st) === 0 ? (touch ? 'Tap to reload' : 'R to reload') : '';
   $('sprayCd').style.height = `${(sprayCd / SPRAY.cooldown) * 100}%`;
   $('sprayT').textContent = sprayCd > 0 ? Math.ceil(sprayCd) : '';
+  pops.update(dt, camera);
+  $('btnAuto').classList.toggle('on', !!save.autoRounds);
   $('break').classList.toggle('hidden', !waves.resting);
   if (waves.resting) $('breakT').textContent = Math.ceil(waves.restT);
   hudT -= dt;
@@ -2739,8 +3030,10 @@ function spawnStep(dt) {
       if (n.t > interval) n.t = interval;
     }
   } else if (run.kind === 'survival') {
-    if (run.waveLeft <= 0 && rats.n <= 6 + run.wave * 2) {
-      if (run.wave > 0 && !run.rested) { run.rested = true; waves.rest(); toast(`Wave ${run.wave} cleared! Break time.`); return; }
+    // A round ends, and its break starts, only when its last rat is dead.
+    // Auto rounds: the next round pours in as soon as this one has finished spawning, with no break.
+    if (run.waveLeft <= 0 && (rats.n === 0 || save.autoRounds)) {
+      if (run.wave > 0 && !run.rested && !save.autoRounds) { run.rested = true; waves.rest(); toast(`Wave ${run.wave} cleared! Break time.`); return; }
       run.rested = false;
       run.wave++;
       run.waveLeft = Math.round(40 + 30 * Math.pow(run.wave, 1.35));
@@ -2790,8 +3083,7 @@ function deploySpray() {
   x = Math.max(1, Math.min(world.W - 1, x)); z = Math.max(1, Math.min(world.D - 1, z));
   const y = world.hgt[world.cellOf(x, z)];
   gas.add(x, y, z, SPRAY.radius + 2 * lvl('cloud'), SPRAY.duration + 3 * lvl('linger'));
-  const dx = x - e.x, dy = y + 1 - e.y, dz = z - e.z, l = Math.hypot(dx, dy, dz) || 1;
-  for (let k = 0; k < 8; k++) fx.spray(tip.x, tip.y, tip.z, dx / l, dy / l, dz / l, Math.min(l, 12));
+  vm.sprayWave();
   fx.burst(x, y + 0.5, z, 30, 0.55, 1, 0.4, 8, 4);
   sfx.hiss();
 }
@@ -2832,6 +3124,7 @@ function play(dt, time) {
   computeAim();
   vm.update(dt, camera, player.speedNow, view.aiming);
   vm.tipWorld(tip);
+  if (vm.wandSpraying(wandTip, wandDir)) fx.spray(wandTip.x, wandTip.y, wandTip.z, wandDir.x, wandDir.y, wandDir.z, 5);
   player.aimPitch = Math.max(-0.9, Math.min(0.9, -view.pitch));
   const gun = ownedGuns()[toolIdx];
   if (arsenal.update(dt, gun, firing, view.eye, tip, aim, world, statsOf(gun)) > 0) hitMarker();

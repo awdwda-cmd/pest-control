@@ -37,7 +37,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 img { display: block; }
 
 /* A dark steel plate: the base of every panel, chip and HUD box. */
-.plate, .panel, #objective, #toast, #break, .tag, .iconbtn, .slot, #spray, #btnAuto {
+.plate, .panel, #objective, #toast, #break, .iconbtn, .slot, #spray, #btnAuto {
   background: var(--dither), linear-gradient(180deg, var(--plate-2), var(--plate));
   border: 2px solid var(--edge); box-shadow: var(--bevel), 0 3px 10px rgba(0, 0, 0, 0.5);
 }
@@ -100,12 +100,6 @@ body:not(.touch) .shopbtn { display: none; }
 #streak .drain { height: 5px; margin-top: 2px; border: 1px solid #000; background: rgba(0, 0, 0, 0.6); overflow: hidden; }
 #streak .drain i { display: block; height: 100%; width: 0; margin-left: auto; background: #ffb43a; }
 #streak .fz { font-family: var(--display); font-size: 14px; color: var(--gold); }
-.tag { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 3px 12px 3px 4px; border-radius: 4px; font-weight: 700; font-size: 13px; white-space: nowrap; }
-.tag img { width: 34px; height: 34px; }
-.tag b { font-family: var(--display); font-weight: 400; letter-spacing: 0.03em; }
-.tag i { display: inline-block; font-style: normal; font-size: 16px; }
-#goldTag { top: 150px; border-color: #6b4f00; }
-#goldTag b, #goldTag i { color: var(--gold); }
 .rec { font-style: normal; color: var(--gold); font-weight: 900; }
 #btnAuto { position: absolute; top: 40px; left: 12px; padding: 7px 12px; border-radius: 4px; color: var(--muted); font-family: var(--display); font-size: 12px; letter-spacing: 0.03em; }
 #btnAuto.on { color: #0b0d10; background: #7dff6a; }
@@ -264,8 +258,6 @@ body.touch #ammoNote { font-size: 11px; min-height: 0; }
 body.touch #btnAuto { top: calc(var(--st) + 52px); left: calc(var(--sl) + 10px); }
 body.touch #break { top: calc(var(--st) + 92px); font-size: 13px; }
 body.touch #btnSkip { padding: 9px 16px; }
-body.touch #goldTag { top: calc(var(--st) + 128px); font-size: 12px; }
-body.touch .tag img { width: 28px; height: 28px; }
 body.touch #streak b { font-size: 20px; }
 
 /* Short landscape phones: menus fill the screen, the shop becomes a full-screen sheet. */
@@ -329,7 +321,7 @@ body.touch #streak b { font-size: 20px; }
     <div id="shopReady" class="hidden">Upgrade ready · <span class="desk">B</span><span class="mob">tap the toolbox</span></div>
     <div id="streak"></div>
   </div>
-  <div id="goldTag" class="tag hidden"><img data-art="gold" alt=""><span><b>GOLDEN RAT</b> <span id="goldDist"></span></span><i id="goldArrow">▲</i></div>  <button id="btnPause" class="iconbtn" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button>
+  <button id="btnPause" class="iconbtn" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button>
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop"><img data-art="shop" alt=""></button>
   <div id="ammo"><b id="ammoN"></b><span id="ammoM"></span><div id="ammoNote"></div></div>
   <div id="toast"></div>
@@ -625,6 +617,10 @@ function ratMaterial(kit) {
         ivec2 vatA = ivec2(int(vid), int(aAnim.x)), vatB = ivec2(int(vid), int(aAnim.y));
         vec3 objectNormal = normalize(mix(texelFetch(vatNrm, vatA, 0).xyz, texelFetch(vatNrm, vatB, 0).xyz, aAnim.z));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = mix(texelFetch(vatPos, vatA, 0).xyz, texelFetch(vatPos, vatB, 0).xyz, aAnim.z);');
+    // Dark fur on dark asphalt vanished at night: a cool moonlit rim and a small self-lift keep rats readable.
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float rim = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 3.0);
+      totalEmissiveRadiance += vec3(0.6, 0.66, 0.75) * rim * 0.45 + diffuseColor.rgb * 0.12;`);
   };
   m.customProgramCacheKey = () => 'rat-vat';
   return m;
@@ -4145,7 +4141,6 @@ function hud(dt) {
   const bonus = multi.update(dt);
   if (bonus && run.kind !== 'stress') earn(bonus);
   streak.update(dt, arsenal.frenzy);
-  goldTag();
   $('btnAuto').classList.toggle('on', !!save.autoRounds);
   $('break').classList.toggle('hidden', !waves.resting);
   if (waves.resting) $('breakT').textContent = Math.ceil(waves.restT);
@@ -4165,16 +4160,6 @@ function hud(dt) {
   $('shopReady').classList.toggle('hidden', !ready); $('btnShop').classList.toggle('ready', ready);
 }
 let shopReady = false;
-// Where the golden rat is, as an arrow relative to where you face.
-function goldTag() {
-  const el = $('goldTag');
-  if (!rats.golds.length) { el.classList.add('hidden'); return; }
-  const i = rats.golds[0], dx = rats.x[i] - player.pos.x, dz = rats.z[i] - player.pos.z;
-  const a = Math.atan2(dx, dz) - view.yaw + Math.PI;
-  el.classList.toggle('hidden', false);
-  $('goldArrow').style.transform = `rotate(${-a}rad)`;
-  $('goldDist').textContent = `${Math.round(Math.hypot(dx, dz))} studs · ${Math.ceil(rats.life[i])}s`;
-}
 
 
 // ---------- menu ----------
@@ -4246,7 +4231,7 @@ function goldStep(dt) {
   if (i < 0) return;
   rats.gold[i] = 1; rats.life[i] = GOLD.life; rats.speed[i] *= GOLD.speedMul; rats.size[i] = 1.15;
   rats.golds.push(i);
-  sfx.goldAppears(); toast('A GOLDEN RAT! Catch it for cash and a FRENZY');
+  sfx.goldAppears();
 }
 
 function stomp() {

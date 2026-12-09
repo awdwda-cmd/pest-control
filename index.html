@@ -91,15 +91,6 @@ body:not(.touch) .shopbtn { display: none; }
 #tally { height: 20px; font-family: var(--display); font-size: 16px; color: #7dff6a; text-shadow: 0 2px 0 #000; opacity: 0; transform-origin: right center; }
 #shopReady { display: inline-block; margin-top: 3px; padding: 3px 9px; border-radius: 3px; border: 2px solid #000; background: var(--hazard); color: var(--hazard-ink); font-weight: 800; font-size: 12px; animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.08); } }
-#streak { margin-top: 6px; display: none; text-shadow: 0 2px 0 #000; }
-#streak.show { display: block; }
-#streak .row { display: flex; justify-content: flex-end; align-items: baseline; gap: 6px; font-weight: 800; font-size: 12px; }
-#streak b { font-family: var(--display); font-weight: 400; font-size: 26px; color: #ffb43a; }
-#streak.up b { animation: tierUp 0.45s ease-out; }
-@keyframes tierUp { 0% { transform: scale(1.9); color: #fff; } 100% { transform: scale(1); } }
-#streak .drain { height: 5px; margin-top: 2px; border: 1px solid #000; background: rgba(0, 0, 0, 0.6); overflow: hidden; }
-#streak .drain i { display: block; height: 100%; width: 0; margin-left: auto; background: #ffb43a; }
-#streak .fz { font-family: var(--display); font-size: 14px; color: var(--gold); }
 .rec { font-style: normal; color: var(--gold); font-weight: 900; }
 #btnAuto { position: absolute; top: 40px; left: 12px; padding: 7px 12px; border-radius: 4px; color: var(--muted); font-family: var(--display); font-size: 12px; letter-spacing: 0.03em; }
 #btnAuto.on { color: #0b0d10; background: #7dff6a; }
@@ -258,7 +249,6 @@ body.touch #ammoNote { font-size: 11px; min-height: 0; }
 body.touch #btnAuto { top: calc(var(--st) + 52px); left: calc(var(--sl) + 10px); }
 body.touch #break { top: calc(var(--st) + 92px); font-size: 13px; }
 body.touch #btnSkip { padding: 9px 16px; }
-body.touch #streak b { font-size: 20px; }
 
 /* Short landscape phones: menus fill the screen, the shop becomes a full-screen sheet. */
 @media (max-height: 500px) {
@@ -318,9 +308,7 @@ body.touch #streak b { font-size: 20px; }
     <div class="hprow"><img class="hi" data-art="heart" alt=""><div id="hpbar"><div id="hpfill"></div></div></div>
     <div id="money"><img class="hi" data-art="cash" alt=""><span id="moneyN"></span></div>
     <div id="tally"></div>
-    <div id="shopReady" class="hidden">Upgrade ready · <span class="desk">B</span><span class="mob">tap the toolbox</span></div>
-    <div id="streak"></div>
-  </div>
+    <div id="shopReady" class="hidden">Upgrade ready · <span class="desk">B</span><span class="mob">tap the toolbox</span></div>  </div>
   <button id="btnPause" class="iconbtn" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button>
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop"><img data-art="shop" alt=""></button>
   <div id="ammo"><b id="ammoN"></b><span id="ammoM"></span><div id="ammoNote"></div></div>
@@ -2852,7 +2840,7 @@ class WaveDirector {
     const joins = (i) => r.state[i] === HUNT && !r.gold[i] && Math.hypot(r.x[i] - p.x, r.z[i] - p.z) < WAVE.joinRange;
     let cx = 0, cz = 0, n = 0;
     for (let i = 0; i < r.n; i++) if (joins(i)) { cx += r.x[i]; cz += r.z[i]; n++; }
-    if (!fresh && n < this.form) return null;
+    if (!fresh && n < this.form) return;
     // A launched wave comes up at a random end of you; a massing one where most of the pack already is.
     const side = Math.random() < 0.5 ? -1 : 1;
     const [gx, gz] = fresh ? world.gatherPoint(p.x, p.z, p.x + side, p.z + side, WAVE.gatherDist + 8) : world.gatherPoint(p.x, p.z, cx / n, cz / n, WAVE.gatherDist);
@@ -2880,23 +2868,20 @@ class WaveDirector {
     }
     r.wave = w;
     this.sfx.rumble(true);
-    return fresh ? `RAT WAVE! ${total} rats burst out of the ground. Get to high ground or shoot it down!`
-      : `RAT WAVE! ${total} rats are massing down the street. Get out of the way!`;
   }
 
-  launch(world, player, n, speedMul = 1) { return this.w ? null : this.massUp(world, player, n, speedMul); }
+  launch(world, player, n, speedMul = 1) { if (!this.w) this.massUp(world, player, n, speedMul); }
 
-  // Returns a message for the HUD when a wave forms or breaks.
   update(dt, world, player) {
     const r = this.rats;
     for (let k = 0, c = r.crashes; k < c.length && k < 18; k += 3) {
       this.fx.burst(c[k], c[k + 1] + 0.3, c[k + 2], 3, 0.5, 0.47, 0.42, 6, 30);
       if (k === 0) this.sfx.thud();
     }
-    if (this.restT > 0) { this.restT = Math.max(0, this.restT - dt); return null; }
+    if (this.restT > 0) { this.restT = Math.max(0, this.restT - dt); return; }
     const w = this.w, p = player.pos;
     // The swarm needs a moment after a wave breaks before it can mass up again; nests keep going meanwhile.
-    if (!w) { this.cool -= dt; return this.cool <= 0 && r.huntCount >= this.form ? this.massUp(world, player) : null; }
+    if (!w) { this.cool -= dt; if (this.cool <= 0 && r.huntCount >= this.form) this.massUp(world, player); return; }
     w.t += dt;
     let tx = p.x - w.cx, tz = p.z - w.cz;
     const dist = Math.hypot(tx, tz) || 1; tx /= dist; tz /= dist;
@@ -2905,7 +2890,7 @@ class WaveDirector {
       w.dx = tx; w.dz = tz; w.px = -tz; w.pz = tx;
       w.lift = Math.min(1, w.lift0 + w.t / w.rise);
       if (w.t >= w.rise || (w.t > 1.5 && this.settled() > 0.8)) this.charge();
-      return null;
+      return;
     }
     // It shrinks as you shoot it down and swells with the loose rats it sweeps up.
     const n = r.waveCount;
@@ -2948,14 +2933,12 @@ class WaveDirector {
       this.end(); this.cool = WAVE.regroup;
       this.fx.burst(x, 2, z, 80, 1, 0.82, 0.2, 14, 20);
       this.onCrush?.(start);
-      return null;
+      return;
     }
     const out = w.cx < 2 || w.cz < 2 || w.cx > world.W - 2 || w.cz > world.D - 2 || world.blocked[world.cellOf(w.cx, w.cz)];
     if (out || w.passes >= WAVE.passes || n < w.start * WAVE.disperse * 0.5 || w.t > 40) {
       this.end(); this.cool = WAVE.regroup;
-      return 'The wave broke up! Finish off the strays.';
     }
-    return null;
   }
 
   // Dust churned up along the front, and bits flung off the lip.
@@ -3129,18 +3112,17 @@ class SurgeDirector {
       if (n.t > interval) n.t = interval;
     }
     const heat = 1 + run.time / SURGE.ramp;
-    let msg = null;
     if ((this.waveT -= dt) <= 0 && !this.waves.w) {
       this.waveT = WAVE.every[run.idx];
       const n = Math.min(run.budget, spec.cap - this.rats.n, Math.round(Math.max(20, Math.min(180, WAVE.form[run.idx] * 0.7 + this.kps * 2))));
-      if (n >= 15) { run.budget -= n; msg = this.waves.launch(world, player, n); }
+      if (n >= 15) { run.budget -= n; this.waves.launch(world, player, n); }
     }
-    if ((this.t -= dt) > 0) return msg;
+    if ((this.t -= dt) > 0) return null;
     this.t = Math.max(SURGE.minGap, SURGE.gap[run.idx] / heat);
     const size = Math.min(run.budget, spec.cap - this.rats.n, Math.round(SURGE.size[run.idx] * heat + this.kps * SURGE.jobPace));
-    if (size < 5) return msg;
+    if (size < 5) return null;
     run.budget -= size;
-    return this.surge(world, alive, player, size, 1, heat >= 1.5 ? 0.3 : 0) || msg;
+    return this.surge(world, alive, player, size, 1, heat >= 1.5 ? 0.3 : 0);
   }
 
   survival(dt, world, player, run, auto) {
@@ -3160,18 +3142,17 @@ class SurgeDirector {
     this.recycle(dt, world, player, run);
     if (run.waveLeft <= 0) return null;
     const speed = 1 + Math.min(S.speedMax, S.speedUp * (run.wave - 1));
-    let msg = null;
     if (run.wave >= 2 && (this.waveT -= dt) <= 0 && !this.waves.w) {
       this.waveT = Math.max(15, WAVE.survivalEvery - 2 * run.wave);
       const n = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(Math.max(30, Math.min(220, 30 + 8 * run.wave + this.kps * 2))));
-      if (n >= 15) { run.waveLeft -= n; msg = this.waves.launch(world, player, n, speed); }
+      if (n >= 15) { run.waveLeft -= n; this.waves.launch(world, player, n, speed); }
     }
-    if ((this.t -= dt) > 0) return msg;
+    if ((this.t -= dt) > 0) return null;
     this.t = Math.max(S.gapMin, S.gap - 0.35 * run.wave);
     const size = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(S.size + S.perRound * run.wave + this.kps * SURGE.pace));
-    if (size < 1) return msg;
+    if (size < 1) return null;
     run.waveLeft -= size;
-    return this.surge(world, world.nests, player, size, speed, run.wave >= 2 ? 0.5 : 0) || msg;
+    return this.surge(world, world.nests, player, size, speed, run.wave >= 2 ? 0.5 : 0);
   }
 
   // Hunting rats stuck far away come back up near you in the next surge instead of holding the rat cap.
@@ -3274,44 +3255,23 @@ class CashTally {
 // ---- streak.js ----
 
 // The kill streak: kills less than COMBO.gap seconds apart keep it alive, and each tier reached adds 1 to the cash
-// every kill pays. Its meter sits under the money, out of the line of fire.
+// every kill pays. It has no meter; a tier is heard, and the crosshair takes the streak's colour.
 class Streak {
-  constructor(el, sfx) {
-    this.el = el; this.sfx = sfx;
-    el.innerHTML = '<div class="row"><b></b><span></span></div><div class="drain"><i></i></div><div class="fz"></div>';
-    [this.multEl, this.textEl] = el.querySelectorAll('.row > *');
-    this.barEl = el.querySelector('.drain i'); this.fzEl = el.querySelector('.fz');
-    this.reset();
-  }
+  constructor(sfx) { this.sfx = sfx; this.reset(); }
 
-  reset() { this.count = 0; this.t = 0; this.mult = 1; this.best = 0; this.shown = ''; this.el.classList.remove('show', 'up'); }
+  reset() { this.count = 0; this.t = 0; this.mult = 1; this.best = 0; }
 
   // Counts a kill and returns what it pays.
   kill() {
     this.count++; this.t = COMBO.gap;
     this.best = Math.max(this.best, this.count);
     const m = 1 + COMBO.tiers.filter((k) => this.count >= k).length;
-    if (m > this.mult) {
-      this.mult = m; this.sfx.tier(m);
-      this.el.classList.remove('up'); void this.el.offsetWidth; this.el.classList.add('up');
-    }
+    if (m > this.mult) { this.mult = m; this.sfx.tier(m); }
     return this.mult;
   }
 
-  update(dt, frenzy) {
+  update(dt) {
     if (this.t > 0 && (this.t -= dt) <= 0) { this.count = 0; this.mult = 1; }
-    const show = this.count >= 3 || frenzy > 0;
-    this.el.classList.toggle('show', show);
-    if (!show) return;
-    const next = COMBO.tiers.find((k) => k > this.count);
-    const text = `${this.mult}|${this.count}|${next}|${Math.ceil(frenzy)}`;
-    if (text !== this.shown) {
-      this.shown = text;
-      this.multEl.textContent = `x${this.mult}`;
-      this.textEl.textContent = this.count >= 3 ? `${this.count} streak${next ? ` · x${this.mult + 1} at ${next}` : ''}` : '';
-      this.fzEl.textContent = frenzy > 0 ? `FRENZY ${Math.ceil(frenzy)}s` : '';
-    }
-    this.barEl.style.width = `${(this.t / COMBO.gap) * 100}%`;
   }
 }
 
@@ -3323,18 +3283,11 @@ const multiBonus = (n) => (n < 3 ? 0 : n);
 class MultiKill {
   constructor(el, sfx) { this.el = el; this.sfx = sfx; this.reset(); }
 
-  reset() { this.n = 0; this.t = 0; this.show = 0; this.hold = 0; this.el.classList.remove('show'); }
-
-  // A big one-off callout (a crushed rat wave) that kill callouts don't cover up while it shows.
-  banner(title, sub) {
-    this.el.innerHTML = `<b>${title}</b> <span>${sub}</span>`;
-    this.el.classList.remove('pop'); void this.el.offsetWidth; this.el.classList.add('show', 'pop');
-    this.show = this.hold = 2.2;
-  }
+  reset() { this.n = 0; this.t = 0; this.show = 0; this.el.classList.remove('show'); }
 
   kill() {
     this.n++; this.t = MULTI.gap;
-    if (this.n < 2 || this.hold > 0) return;
+    if (this.n < 2) return;
     const name = MULTI.names.find(([k]) => this.n >= k)[1], bonus = multiBonus(this.n);
     this.el.innerHTML = `<b>${name}</b>${this.n >= 3 ? ` <span>x${this.n} · +$${bonus}</span>` : ''}`;
     this.el.classList.remove('pop'); void this.el.offsetWidth; this.el.classList.add('show', 'pop');
@@ -3344,7 +3297,6 @@ class MultiKill {
 
   // Returns the bonus once a chain of 3 or more ends.
   update(dt) {
-    this.hold = Math.max(0, this.hold - dt);
     if (this.show > 0 && (this.show -= dt) <= 0) this.el.classList.remove('show');
     if (this.t > 0 && (this.t -= dt) <= 0) { const b = multiBonus(this.n); this.n = 0; return b; }
     return 0;
@@ -3737,7 +3689,7 @@ const fx = new FX(scene, kit.rat);
 fx.groundAt = (x, z) => (world ? world.hgt[world.cellOf(x, z)] : 0);
 fx.wallAt = (x, z) => !world || x < 0 || z < 0 || x > world.W || z > world.D || world.blocked[world.cellOf(x, z)] === 1;
 const tally = new CashTally($('tally'));
-const streak = new Streak($('streak'), sfx);
+const streak = new Streak(sfx);
 const multi = new MultiKill($('callout'), sfx);
 const reticle = new Reticle($('crosshair'));
 let aimOn = 0; // 1: a rat is under the crosshair, 2: a nest
@@ -3797,7 +3749,6 @@ waves.onHit = (kx, kz, k) => {
 waves.onCrush = (n) => {
   const bonus = n * WAVE.pay * streak.mult;
   if (run.kind !== 'stress') earn(bonus);
-  multi.banner('WAVE CRUSHED!', `${n} rats · +$${bonus}`);
   sfx.crush();
 };
 
@@ -4140,7 +4091,7 @@ function hud(dt) {
   tally.update(dt);
   const bonus = multi.update(dt);
   if (bonus && run.kind !== 'stress') earn(bonus);
-  streak.update(dt, arsenal.frenzy);
+  streak.update(dt);
   $('btnAuto').classList.toggle('on', !!save.autoRounds);
   $('break').classList.toggle('hidden', !waves.resting);
   if (waves.resting) $('breakT').textContent = Math.ceil(waves.restT);
@@ -4295,8 +4246,7 @@ function play(dt, time) {
   spawnStep(dt);
   goldStep(dt);
   const escaped = rats.escaped;
-  const wmsg = waves.update(dt, world, player);
-  if (wmsg) toast(wmsg);
+  waves.update(dt, world, player);
   // The wave shakes the street and gets louder as it bears down on you.
   if (waves.w) { view.shake = Math.max(view.shake, waves.near * (waves.w.phase === 'gather' ? 0.25 : 0.7)); sfx.stampede(waves.near); }
   gas.update(dt);

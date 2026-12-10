@@ -73,6 +73,8 @@ body.touch #btnJump.shake { animation: jumpPulse 0.3s ease-in-out infinite alter
 @keyframes jumpPulse { from { box-shadow: 0 0 0 0 rgba(255, 50, 40, 0.9); } to { box-shadow: 0 0 0 10px rgba(255, 50, 40, 0); background-color: rgba(200, 30, 20, 0.6); } }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
 #crosshair .reticle { position: absolute; left: -60px; top: -60px; overflow: visible; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9)); }
+.reticle .count { font-family: var(--display); font-size: 13px; paint-order: stroke; stroke: #000; stroke-width: 3px; stroke-linejoin: round; }
+.reticle .count .mag { font-size: 9px; fill-opacity: 0.8; }
 /* Multi-kill callout: under the objective, clear of the crosshair. */
 #callout { position: absolute; top: 108px; left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity 0.25s; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: 0 3px 0 #000, 0 0 12px rgba(255, 120, 0, 0.6); }
 #callout.show { opacity: 1; }
@@ -274,24 +276,21 @@ body.touch .hi { width: 22px; height: 22px; }
 body.touch #toast { top: calc(var(--st) + 58px); font-size: 12px; padding: 6px 14px 6px 18px; max-width: min(440px, calc(100vw - 40px)); }
 body.touch #callout { top: calc(var(--st) + 100px); }
 body.touch #callout b { font-size: 21px; }
-/* Phones: the gun strip (slots and ammo) sits bottom centre, clear of where the left thumb lands to walk. Everything
-   the right thumb needs rings FIRE at one reach (104px from its centre): jump, poison, spray, low to high, 55 degrees apart. */
+/* Phones: the gun slots sit bottom centre (the shot count rides the crosshair). Everything else the right thumb needs
+   rings FIRE at one reach, 116px from its centre: jump, ult, poison, spray, low to high, 40 degrees apart. */
 body.touch #bar { bottom: calc(var(--sb) + 8px); gap: 6px; }
 body.touch .slot { width: 50px; height: 50px; }
 body.touch .slot .si { width: 36px; height: 36px; }
 body.touch #btnFire { right: calc(var(--sr) + 18px); bottom: calc(var(--sb) + 58px); width: 92px; height: 92px; }
-body.touch #btnJump { right: calc(var(--sr) + 125px); bottom: calc(var(--sb) + 27px); width: 66px; height: 66px; }
-body.touch #poison { position: fixed; right: calc(var(--sr) + 125px); bottom: calc(var(--sb) + 127px); width: 58px; height: 58px; border-radius: 50%; }
-body.touch #spray { position: fixed; right: calc(var(--sr) + 44px); bottom: calc(var(--sb) + 179px); width: 58px; height: 58px; border-radius: 50%; }
-body.touch #ult { right: calc(var(--sr) + 205px); bottom: calc(var(--sb) + 70px); width: 62px; height: 62px; }
+body.touch #btnJump { right: calc(var(--sr) + 139px); bottom: calc(var(--sb) + 27px); width: 66px; height: 66px; }
+body.touch #poison { position: fixed; right: calc(var(--sr) + 90px); bottom: calc(var(--sb) + 177px); width: 58px; height: 58px; border-radius: 50%; }
+body.touch #spray { position: fixed; right: calc(var(--sr) + 15px); bottom: calc(var(--sb) + 189px); width: 58px; height: 58px; border-radius: 50%; }
+body.touch #ult { right: calc(var(--sr) + 141px); bottom: calc(var(--sb) + 116px); width: 62px; height: 62px; }
 body.touch #altar { bottom: calc(var(--sb) + 150px); font-size: 13px; padding: 7px 12px; }
 body.touch #ult .num { display: none; }
 body.touch #spray .num, body.touch #spray .nm, body.touch #poison .num, body.touch #poison .nm { display: none; }
 body.touch #spray .si, body.touch #poison .si { width: 40px; height: 40px; }
-body.touch #ammo { position: relative; height: 50px; min-width: 76px; display: flex; justify-content: center; align-items: center; padding: 0 9px 7px; border-radius: 4px; border: 2px solid #000; background: var(--dither), linear-gradient(180deg, var(--plate-2), var(--plate)); box-shadow: var(--bevel); }
-body.touch #ammoN { font-size: 20px; }
-body.touch #ammoM { font-size: 13px; }
-body.touch #ammoNote { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-size: 9px; min-height: 0; }
+body.touch #ammo { display: none; }
 body.touch #btnAuto { top: calc(var(--st) + 8px); left: calc(var(--sl) + 10px); padding: 6px 10px; font-size: 11px; }
 body.touch #break { top: calc(var(--st) + 6px); font-size: 12px; gap: 8px; padding: 2px 3px 2px 2px; }
 body.touch #break img { display: none; }
@@ -472,7 +471,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <details class="fold"><summary>How to play</summary>
       <div class="help">The city closed the street. Rats pour out of the manholes, storm drains and alleys in bigger rounds each time; last as long as you can. Rats pile up to climb cars and swarm you.
         <span class="desk">Click the game to grab the mouse; Esc lets it go.</span>
-        <span class="mob">Play sideways. Left thumb: drag anywhere to walk. Right thumb: drag to look; hold FIRE and slide it to aim while shooting. Above FIRE: the poison tray (rats eat it and die) and the spray (rats won't cross the gas). Tap the ammo count to reload, the toolbox for the shop.</span></div>
+        <span class="mob">Play sideways. Left thumb: drag anywhere to walk. Right thumb: drag to look; hold FIRE and slide it to aim while shooting. Round FIRE: the ult, the poison tray (rats eat it and die) and the spray (rats won't cross the gas). The number by the crosshair is your shots left; tap your gun to reload. Tap the toolbox for the shop.</span></div>
     </details>
     <details class="fold"><summary>Credits</summary><div class="help" id="credits"></div></details>
   </div>
@@ -4594,13 +4593,18 @@ class Reticle {
     this.dot = el('circle', { r: 1.6, ...shadow }, svg);
     this.lockRing = el('circle', { r: 5, fill: 'none', 'stroke-width': 1.5, stroke: LOCK, opacity: 0 }, svg);
     this.x = el('path', { d: 'M -7 -7 L -3 -3 M 7 -7 L 3 -3 M -7 7 L -3 3 M 7 7 L 3 3', stroke: LOCK, 'stroke-width': 2.5, 'stroke-linecap': 'round', opacity: 0 }, svg);
+    // Phones: the shot count sits beside the ring (no ammo plate), and pops gold when a mag upgrade makes it bigger.
+    this.count = el('text', { class: 'count', y: 4 }, svg);
+    this.countN = el('tspan', {}, this.count);
+    this.countM = el('tspan', { class: 'mag', dx: 1 }, this.count);
+    this.mag = {}; this.magT = 0;
     this.gap = 8; this.kick = 0; this.killT = 0; this.rot = 0; this.lock = 0; this.spinV = 0; this.time = 0; this.gun = '';
   }
 
   hit() { this.kick = Math.min(10, this.kick + 4); }
   kill() { this.killT = 0.25; this.kick = Math.min(12, this.kick + 3); }
 
-  // s: { gun, spreadPx, aiming, firing, moving, air, onRat, ammo (0..1), reload (0..1 or -1), mult, frenzy }
+  // s: { gun, spreadPx, aiming, firing, moving, air, onRat, ammo (0..1), reload (0..1 or -1), mult, frenzy, count ('' hides it), mag }
   update(dt, s) {
     this.time += dt;
     if (s.gun !== this.gun) {
@@ -4640,6 +4644,16 @@ class Reticle {
     this.ring.setAttribute('stroke-opacity', low ? 0.55 + 0.45 * Math.sin(this.time * 14) : reloading ? 0.9 : 0.45);
     const rr = RING + Math.max(0, gap - 8) * 0.5;
     this.ring.setAttribute('r', rr); this.ringBg.setAttribute('r', rr);
+
+    this.count.style.display = s.count === '' ? 'none' : '';
+    if (s.count !== '') {
+      if (s.mag > (this.mag[s.gun] ?? s.mag)) this.magT = 1.4;
+      this.mag[s.gun] = s.mag;
+      this.magT = Math.max(0, this.magT - dt);
+      this.countN.textContent = String(s.count); this.countM.textContent = `/${s.mag}`;
+      this.count.setAttribute('fill', this.magT > 0 ? FRENZY_TINT : reloading ? '#5ab4ff' : low ? '#ff4040' : '#fff');
+      this.count.setAttribute('transform', `translate(${rr + 7} 0) scale(${1 + Math.min(1, this.magT * 2) * 0.35})`);
+    }
 
     this.killT = Math.max(0, this.killT - dt);
     const kt = this.killT / 0.25;
@@ -6939,7 +6953,7 @@ class Input {
       const up = () => { set(false); el.classList.remove('down'); };
       el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
     };
-    hold('btnJump', (v) => { this.touchJump = v; });
+    hold('btnJump', (v) => { this.touchJump = v; }, true);
     hold('btnFire', (v) => { this.touchFire = v; }, true);
     if (this.touch) {
       // Safari ignores user-scalable=no: block pinch zoom, and unlock audio on touchend, which iOS counts as a gesture.
@@ -6953,7 +6967,7 @@ class Input {
     const a = this.actions, tap = (id, fn) => $(id).addEventListener('pointerdown', (e) => { e.stopPropagation(); fn(); });
     $('btnPause').addEventListener('click', a.togglePause);
     $('btnShop').addEventListener('click', (e) => { e.stopPropagation(); a.openShop(); });
-    tap('spray', a.spray); tap('poison', a.poison); tap('btnSkip', a.skip); tap('btnAuto', a.toggleAuto); tap('ammo', a.reload);
+    tap('spray', a.spray); tap('poison', a.poison); tap('btnSkip', a.skip); tap('btnAuto', a.toggleAuto);
     tap('ult', a.ult); tap('altar', a.altar);
   }
 }
@@ -6971,7 +6985,7 @@ class Hud {
     for (const id of IDS) this.el[id] = $(id);
     this.toastT = 0; this.flash = 0; this.nudgeT = 0; this.slowT = 0; this.chimed = null;
     this.frames = 0; this.fpsT = 0; this.fps = 0;
-    this.ret = { gun: '', spreadPx: 0, aiming: false, firing: false, moving: false, air: false, onRat: false, ammo: 1, reload: -1, mult: 1, frenzy: 0 };
+    this.ret = { gun: '', spreadPx: 0, aiming: false, firing: false, moving: false, air: false, onRat: false, ammo: 1, reload: -1, mult: 1, frenzy: 0, count: '', mag: 0 };
     this.el.hotbar.addEventListener('pointerdown', (e) => {
       const b = e.target.closest('.slot');
       if (b) { e.stopPropagation(); onPickGun(+b.dataset.i); }
@@ -7003,9 +7017,10 @@ class Hud {
     r.gun = gun.id; r.spreadPx = Math.tan(st.spread) / Math.tan((this.camera.fov * Math.PI) / 360) * (innerHeight / 2);
     r.aiming = view.aiming; r.firing = input.firing; r.moving = player.speedNow > 1; r.air = !player.grounded; r.onRat = aimOn > 0;
     r.ammo = loaded / st.mag; r.reload = arsenal.reloadT > 0 ? 1 - arsenal.reloadT / st.reload : -1; r.mult = streak.mult; r.frenzy = arsenal.frenzy;
+    r.count = this.touch && !inf ? loaded : ''; r.mag = st.mag;
     this.reticle.update(dt, r);
     setText(el.ammoN, inf ? '∞' : String(loaded)); setText(el.ammoM, inf ? '' : `/ ${st.mag}`);
-    setText(el.ammoNote, inf ? '' : arsenal.reloadT > 0 ? 'RELOADING' : loaded === 0 ? (this.touch ? 'Tap to reload' : 'R to reload') : '');
+    setText(el.ammoNote, inf ? '' : arsenal.reloadT > 0 ? 'RELOADING' : loaded === 0 ? 'R to reload' : '');
     setStyle(el.sprayCd, 'height', `${Math.round((sprayCd / SPRAY.cooldown) * 100)}%`);
     setText(el.sprayT, sprayCd > 0 ? String(Math.ceil(sprayCd)) : '');
     const trays = save.poison + (run?.samples || 0);
@@ -7348,6 +7363,8 @@ function buildHotbar() {
 }
 function pickGun(i) {
   if (i >= tools().length) return;
+  // Phones have no R key: tapping the gun already in hand reloads it.
+  if (touch && i === toolIdx) { if (gun) arsenal.reload(gun, st); return; }
   toolIdx = i; buildHotbar();
 }
 

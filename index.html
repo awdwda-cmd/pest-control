@@ -6909,45 +6909,43 @@ class Input {
 
   touchControls() {
     const cv = this.cv, stick = this.stick;
-    // A new finger always takes over walking or looking: iPhone Safari can lose a lift that ends over a button, and a
-    // finger left "down" that way used to block every later drag (only FIRE could still turn).
-    cv.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'touch') return;
-      this.sfx.unlock();
-      try { cv.setPointerCapture(e.pointerId); } catch {}
-      if (e.clientX < innerWidth * 0.42) {
-        stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; stick.f = stick.r = 0;
-        $('stick').style.cssText = `display:block;left:${e.clientX - 60}px;top:${e.clientY - 60}px`;
-        $('knob').style.transform = 'translate(0,0)';
-      } else { this.camTouch = e.pointerId; this.camLX = e.clientX; this.camLY = e.clientY; }
-    });
-    addEventListener('pointermove', (e) => {
-      if (e.pointerId === stick.id) {
-        let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy;
-        const l = Math.hypot(dx, dy);
-        if (l > 55) { dx *= 55 / l; dy *= 55 / l; }
-        stick.r = dx / 55; stick.f = -dy / 55;
-        $('knob').style.transform = `translate(${dx}px,${dy}px)`;
-      } else if (e.pointerId === this.camTouch) {
-        this.view.rotate((e.clientX - this.camLX) * TOUCH_LOOK, (e.clientY - this.camLY) * TOUCH_LOOK);
-        this.camLX = e.clientX; this.camLY = e.clientY;
+    // Walk and look run on touch events, not pointer events: e.touches is the phone's own list of fingers on the glass,
+    // so a finger whose lift went missing (iPhone, ending over a button) is dropped at the next touch, even mid two-thumb play.
+    const onGlass = (e, id) => { for (const t of e.touches) if (t.identifier === id) return true; return false; };
+    const prune = (e) => {
+      if (stick.id !== -1 && !onGlass(e, stick.id)) { stick.id = -1; stick.f = stick.r = 0; $('stick').style.display = 'none'; }
+      if (this.camTouch !== -1 && !onGlass(e, this.camTouch)) this.camTouch = -1;
+      for (const h of held) if (h.tid !== -1 && !onGlass(e, h.tid)) h.up();
+    };
+    const held = [];
+    cv.addEventListener('touchstart', (e) => {
+      this.sfx.unlock(); prune(e);
+      for (const t of e.changedTouches) {
+        const left = t.clientX < innerWidth * 0.42;
+        if (left && stick.id === -1) {
+          stick.id = t.identifier; stick.ox = t.clientX; stick.oy = t.clientY; stick.f = stick.r = 0;
+          $('stick').style.cssText = `display:block;left:${t.clientX - 60}px;top:${t.clientY - 60}px`;
+          $('knob').style.transform = 'translate(0,0)';
+        } else if (!left || this.camTouch === -1) { this.camTouch = t.identifier; this.camLX = t.clientX; this.camLY = t.clientY; }
       }
-    });
-    const endTouch = (e) => {
-      if (e.pointerId === stick.id) { stick.id = -1; stick.f = stick.r = 0; $('stick').style.display = 'none'; }
-      if (e.pointerId === this.camTouch) this.camTouch = -1;
-    };
-    addEventListener('pointerup', endTouch);
-    addEventListener('pointercancel', endTouch);
-    // No fingers left on the glass: nothing can still be held, whatever events went missing.
-    const allUp = (e) => {
-      if (e.touches.length) return;
-      endTouch({ pointerId: stick.id }); endTouch({ pointerId: this.camTouch });
-      for (const id of ['btnFire', 'btnJump']) $(id).classList.remove('down');
-      this.touchFire = this.touchJump = false;
-    };
-    addEventListener('touchend', allUp, { passive: true });
-    addEventListener('touchcancel', allUp, { passive: true });
+    }, { passive: true });
+    addEventListener('touchmove', (e) => {
+      prune(e);
+      for (const t of e.changedTouches) {
+        if (t.identifier === stick.id) {
+          let dx = t.clientX - stick.ox, dy = t.clientY - stick.oy;
+          const l = Math.hypot(dx, dy);
+          if (l > 55) { dx *= 55 / l; dy *= 55 / l; }
+          stick.r = dx / 55; stick.f = -dy / 55;
+          $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+        } else if (t.identifier === this.camTouch) {
+          this.view.rotate((t.clientX - this.camLX) * TOUCH_LOOK, (t.clientY - this.camLY) * TOUCH_LOOK);
+          this.camLX = t.clientX; this.camLY = t.clientY;
+        }
+      }
+    }, { passive: true });
+    addEventListener('touchend', prune, { passive: true });
+    addEventListener('touchcancel', prune, { passive: true });
     // Captured so the press survives the finger sliding off; dragging FIRE also turns the camera, like mobile shooters.
     const hold = (id, set, look) => {
       const el = $(id);
@@ -6962,8 +6960,10 @@ class Input {
         this.view.rotate((e.clientX - lx) * TOUCH_LOOK, (e.clientY - ly) * TOUCH_LOOK);
         lx = e.clientX; ly = e.clientY;
       });
-      const up = () => { set(false); el.classList.remove('down'); };
-      el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
+      const h = { tid: -1, up: () => { h.tid = -1; set(false); el.classList.remove('down'); } };
+      held.push(h);
+      el.addEventListener('touchstart', (e) => { h.tid = e.changedTouches[0].identifier; }, { passive: true });
+      el.addEventListener('pointerup', h.up); el.addEventListener('pointercancel', h.up); el.addEventListener('lostpointercapture', h.up);
     };
     hold('btnJump', (v) => { this.touchJump = v; }, true);
     hold('btnFire', (v) => { this.touchFire = v; }, true);

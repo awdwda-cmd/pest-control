@@ -445,7 +445,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v42 · Dec 10, 1:07 PM</div>
+    <div id="ver">v43 · Dec 10, 3:30 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -526,10 +526,11 @@ const RAT = {
   speed: 7, speedVar: 1.5,
   // Hunting rats scurry: each `cycle`-second beat they dash (at `dash` x speed, off to a new side by up to `zig`) for
   // the `run` fraction, then freeze, easing in and out over `ease` of the beat. Averages about 0.94 x speed.
-  gait: { cycle: [0.6, 1.3], run: 0.78, dash: 1.18, rest: 0.08, zig: 0.3, ease: 0.1 },
+  gait: { cycle: [0.6, 1.3], run: 0.78, dash: 1.18, rest: 0.08, zig: 0.15, ease: 0.1 },
   hp: 1,
   biteRange: 1.7, biteDps: 1.45, maxBiters: 12,
-  sepChecks: 8, sepDist: 0.85, sepEase: 0.35,
+  // Rats keep sepDist apart, packed close enough to read as one carpet of fur.
+  sepChecks: 8, sepDist: 0.6, sepEase: 0.35,
   // Up close: under packMin rats near you they circle and dart in to bite (`dart` tries a second); at packMin they
   // all rush. Each rat comes at you up to `flank` radians off the straight line, so the pack surrounds you.
   packMin: 3, dart: 3, flank: 0.55, orbit: 4.6, lungeRange: 5.5, lungeTime: 0.3, lungeSpeed: 2.4, climbSpeed: 4,
@@ -613,12 +614,12 @@ function gearStats(up) {
 // Surges: rats burst out of the nests nearest you (both sides when it can) instead of a steady drip. A surge is
 // `survival.size` rats plus `pace` x your recent kills per second, so the faster you kill, the bigger they get.
 const SURGE = {
-  pace: 3, pour: 0.8, nests: 3, near: [12, 70],
+  pace: 3, pour: 0.8, nests: 2, near: [12, 70],
   // Later surges partly burst up through the street `ring` studs round you.
   ring: [10, 20],
-  // Survival: round N has 50 + 40 N^1.4 rats, poured in surges every gap - 0.35 N seconds; rats get faster and bite
+  // Survival: round N has 50 + 40 N^1.4 rats, poured in few big surges (size + perRound N) every gap - 0.35 N seconds; rats get faster and bite
   // harder each round, one more can bite you at once every 2 rounds, and you heal 5% slower each round (down to 20%).
-  survival: { gap: 7, gapMin: 2.5, size: 24, perRound: 12, speedUp: 0.035, speedMax: 0.9, biteUp: 0.06, regenDown: 0.05 },
+  survival: { gap: 12, gapMin: 6, size: 60, perRound: 25, speedUp: 0.035, speedMax: 0.9, biteUp: 0.06, regenDown: 0.05 },
   // Survival rats this far (walking) from you sink back into the sewers and come up again in the next surge.
   recycle: 100,
 };
@@ -745,23 +746,94 @@ function ratKit(gltf) {
 
 // Lambert with its vertex position and normal blended between two baked frames: per instance,
 // aAnim = (frame A, frame B, blend). `rim`: strength of the moonlit edge light.
-function ratMaterial(kit, rim = 0.45) {
+function ratMaterial(kit, rim = 0.2) {
   const m = new THREE.MeshLambertMaterial({ map: kit.map });
+  m.userData.rim = { value: rim };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.vatPos = { value: kit.vatPos };
     sh.uniforms.vatNrm = { value: kit.vatNrm };
+    sh.uniforms.uRim = m.userData.rim;
     sh.vertexShader = 'attribute float vid;\nattribute vec3 aAnim;\nuniform highp sampler2D vatPos;\nuniform highp sampler2D vatNrm;\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `
         ivec2 vatA = ivec2(int(vid), int(aAnim.x)), vatB = ivec2(int(vid), int(aAnim.y));
         vec3 objectNormal = normalize(mix(texelFetch(vatNrm, vatA, 0).xyz, texelFetch(vatNrm, vatB, 0).xyz, aAnim.z));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = mix(texelFetch(vatPos, vatA, 0).xyz, texelFetch(vatPos, vatB, 0).xyz, aAnim.z);');
-    // Dark fur on dark asphalt vanished at night: a cool moonlit rim and a small self-lift keep rats readable.
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    // Dark fur on dark asphalt vanished at night: a faint moonlit rim and a small self-lift keep rats readable (a
+    // stronger rim bleached the fur white; eyeshine does the standing out).
+    sh.fragmentShader = 'uniform float uRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float rim = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 3.0);
-      totalEmissiveRadiance += vec3(0.6, 0.66, 0.75) * rim * ${rim.toFixed(2)} + diffuseColor.rgb * 0.12;`);
+      totalEmissiveRadiance += vec3(0.6, 0.66, 0.75) * rim * uRim + diffuseColor.rgb * 0.12;`);
   };
-  m.customProgramCacheKey = () => 'rat-vat' + rim;
+  m.customProgramCacheKey = () => 'rat-vat';
   return m;
+}
+
+const EYE_REST = [0.08, 0.6, 0.97]; // left eye in the rat model at rest (nose at z 1.2); mirror x for the right
+
+// The two model vertices nearest the eyes, so the glows can follow the head through the baked animation.
+function eyeVerts(ratKit) {
+  const P = ratKit.geo.attributes.position, ids = [0, 0];
+  [-1, 1].forEach((side, k) => {
+    let bd = 1e9;
+    for (let v = 0; v < P.count; v++) {
+      const d = (P.getX(v) - EYE_REST[0] * side) ** 2 + (P.getY(v) - EYE_REST[1]) ** 2 + (P.getZ(v) - EYE_REST[2]) ** 2;
+      if (d < bd) { bd = d; ids[k] = v; }
+    }
+  });
+  return ids;
+}
+// Model-space spot of vertex `v` between baked frames fa and fb (blend k), nudged out of the fur.
+function eyeAt(ratKit, v, fa, fb, k, side, out) {
+  const D = ratKit.vatPos.image.data, V = ratKit.geo.attributes.position.count, a = (fa * V + v) * 4, b = (fb * V + v) * 4;
+  out[0] = D[a] + (D[b] - D[a]) * k + side * 0.03;
+  out[1] = D[a + 1] + (D[b + 1] - D[a + 1]) * k + 0.02;
+  out[2] = D[a + 2] + (D[b + 2] - D[a + 2]) * k + 0.03;
+  return out;
+}
+
+// Eyeshine: two glints per rat that light up when its face is in your flashlight, the way an animal's eyes catch a
+// torch at night. Shares the batch's instance matrices and animation rows, so it costs no extra uploads.
+function eyeshine(kit, batch) {
+  const ids = eyeVerts(kit), corner = [], eye = [], index = [];
+  [-1, 1].forEach((side, k) => {
+    for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { corner.push(cx, cy); eye.push(ids[k], side); }
+    const o = k * 4; index.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setIndex(index);
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3));
+  geo.setAttribute('corner', new THREE.Float32BufferAttribute(corner, 2));
+  geo.setAttribute('eye', new THREE.Float32BufferAttribute(eye, 2));
+  geo.setAttribute('aAnim', batch.anim);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { vatPos: { value: kit.vatPos } },
+    vertexShader: `attribute vec2 corner; attribute vec2 eye; attribute vec3 aAnim; uniform highp sampler2D vatPos;
+      varying vec2 vC; varying float vGlow;
+      void main() {
+        ivec2 a = ivec2(int(eye.x), int(aAnim.x)), b = ivec2(int(eye.x), int(aAnim.y));
+        vec3 p = mix(texelFetch(vatPos, a, 0).xyz, texelFetch(vatPos, b, 0).xyz, aAnim.z) + vec3(eye.y * 0.03, 0.02, 0.03);
+        mat4 mv = modelViewMatrix * instanceMatrix;
+        vec4 v = mv * vec4(p, 1.0);
+        float dist = length(v.xyz);
+        vec3 nose = normalize((mv * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+        // Bright when the rat looks at you and sits in the torch's cone, fading out toward the torch's range.
+        vGlow = smoothstep(0.15, 0.8, dot(nose, -v.xyz / dist)) * smoothstep(0.88, 0.975, -v.z / dist) * (1.0 - smoothstep(25.0, 85.0, dist));
+        v.xy += corner * max(0.05, dist * 0.003);
+        v.z += 0.06;
+        vC = corner;
+        gl_Position = vGlow < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * v;
+      }`,
+    fragmentShader: `varying vec2 vC; varying float vGlow;
+      void main() {
+        float d2 = dot(vC, vC);
+        gl_FragColor = vec4(mix(vec3(1.0, 0.32, 0.16), vec3(1.0, 0.85, 0.7), exp(-d2 * 14.0)) * exp(-d2 * 4.5) * vGlow * 1.6, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, batch.instanceMatrix.count);
+  mesh.instanceMatrix = batch.instanceMatrix;
+  mesh.frustumCulled = false; mesh.count = 0; mesh.renderOrder = 2;
+  return mesh;
 }
 
 // ---- models.js ----
@@ -2048,7 +2120,8 @@ class Rats {
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
       mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false; mesh.count = 0; mesh.anim = anim;
-      scene.add(mesh);
+      mesh.eyes = eyeshine(model, mesh);
+      scene.add(mesh, mesh.eyes);
       return mesh;
     };
     this.mesh = batch(); this.far = batch(); this.lodReady = false;
@@ -2595,7 +2668,7 @@ class Rats {
     }
     // Upload only the drawn rows, not all MAX_RATS. A zero-length range would make WebGL2 upload the whole array.
     for (const [B, w] of [[near, wn], [far, wf]]) {
-      B.count = w;
+      B.count = B.eyes.count = w;
       if (w) for (const a of [B.instanceMatrix, B.anim, B.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, w * a.itemSize); a.needsUpdate = true; }
     }
   }
@@ -5139,28 +5212,6 @@ class RatKing {
 
 const EYES = 4; // two Biters at most, two eyes each
 const BITER_COAT = [0.27, 0.2, 0.19];
-const EYE_REST = [0.08, 0.6, 0.97]; // left eye in the rat model at rest (nose at z 1.2); mirror x for the right
-
-// The two model vertices nearest the eyes, so the glows can follow the head through the baked animation.
-function eyeVerts(ratKit) {
-  const P = ratKit.geo.attributes.position, ids = [0, 0];
-  [-1, 1].forEach((side, k) => {
-    let bd = 1e9;
-    for (let v = 0; v < P.count; v++) {
-      const d = (P.getX(v) - EYE_REST[0] * side) ** 2 + (P.getY(v) - EYE_REST[1]) ** 2 + (P.getZ(v) - EYE_REST[2]) ** 2;
-      if (d < bd) { bd = d; ids[k] = v; }
-    }
-  });
-  return ids;
-}
-// Model-space spot of vertex `v` between baked frames fa and fb (blend k), nudged out of the fur.
-function eyeAt(ratKit, v, fa, fb, k, side, out) {
-  const D = ratKit.vatPos.image.data, V = ratKit.geo.attributes.position.count, a = (fa * V + v) * 4, b = (fb * V + v) * 4;
-  out[0] = D[a] + (D[b] - D[a]) * k + side * 0.03;
-  out[1] = D[a + 1] + (D[b + 1] - D[a + 1]) * k + 0.02;
-  out[2] = D[a + 2] + (D[b + 2] - D[a + 2]) * k + 0.03;
-  return out;
-}
 
 function glowTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 32;
@@ -7807,7 +7858,7 @@ requestAnimationFrame(frame);
 
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
 window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar,
-  RAT, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
+  RAT, SURGE, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>
 

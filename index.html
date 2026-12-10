@@ -460,7 +460,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v38 · Dec 10, 11:29 AM</div>
+    <div id="ver">v39 · Dec 10, 12:06 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
       <div class="headr">
@@ -558,6 +558,14 @@ const RAT = {
   // Under `company` rats close by, a hunter drifts toward a bunch of `min`+ hunters within 60 deg of its way to you;
   // stragglers `lead` studs behind their bunch speed to `hurry`. Nobody waits. Within `free` studs they just attack.
   group: { free: 8, min: 3, company: 4, pull: 0.8, ahead: 0.5, lead: 3, hurry: 1.45 },
+  // Hunters creep in at `far` x speed so you can pick out a pack down the street, then speed up to `close` x speed
+  // over the last `band` studs before `near`: slow to read, fast and scary up close.
+  approach: { far: 0.68, close: 1.35, near: 7, band: 8 },
+  // Rats past `far` studs steer every `every`th frame (staggered) and coast in between, like Saber's swarm: distant
+  // AI is simplified, each rat thinks for itself once it's close.
+  think: { far: 28, every: 3 },
+  // Rats past `lod` studs from the camera draw a simplified mesh with `keep` of the triangles (a few pixels tall there).
+  lod: 16, keep: 0.25,
 };
 
 // The Biter (biter.js): a lone stalker that crouches within `pounce` studs, leaps and latches on, biting `dps` until
@@ -2060,18 +2068,44 @@ class Rats {
     this.biteX = new Float32Array(64); this.biteZ = new Float32Array(64); this.biteN = 0;
     // Hunting rats within 8 studs of you last frame, and your smoothed velocity (rats lead their chase).
     this.pack = 0; this.pvx = 0; this.pvz = 0; this.lastPx = null; this.lastPz = 0;
+    // Only rats inside the camera's view are drawn (set `camera` once); `frame` staggers the far rats' thinking.
+    this.camera = null; this.frustum = new THREE.Frustum(); this.viewProj = new THREE.Matrix4(); this.frame = 0;
 
-    const geo = model.geo.clone();
-    this.anim = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('aAnim', this.anim);
-    this.mesh = new THREE.InstancedMesh(geo, ratMaterial(model), N);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
-    this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
-    this.mesh.count = 0;
+    // Two batches sharing one material and vertex buffer: `mesh` draws near rats in full, `far` draws the rest with
+    // a simplified index list (makeLod) over the same vertices, so the baked animation still lines up.
+    const mat = ratMaterial(model);
+    const batch = () => {
+      const geo = new THREE.BufferGeometry();
+      geo.setIndex(model.geo.index);
+      for (const k in model.geo.attributes) geo.setAttribute(k, model.geo.attributes[k]);
+      const anim = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aAnim', anim);
+      const mesh = new THREE.InstancedMesh(geo, mat, N);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false; mesh.count = 0; mesh.anim = anim;
+      scene.add(mesh);
+      return mesh;
+    };
+    this.mesh = batch(); this.far = batch(); this.lodReady = false;
+    // Each rat's (frame A, frame B, blend) by rat index, since draw slots shuffle with culling; Biter eyes read it.
+    this.animOf = new Float32Array(N * 3);
     this.time = 0;
-    scene.add(this.mesh);
+  }
+
+  // Builds the far rats' simplified triangle list with meshoptimizer; until it loads (or if it can't), all rats draw in full.
+  async makeLod() {
+    try {
+      const { MeshoptSimplifier: S } = await import('https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/meshopt_simplifier.module.js');
+      await S.ready;
+      const g = this.mesh.geometry, idx = new Uint32Array(g.index.array), pos = new Float32Array(g.attributes.position.array);
+      const want = Math.floor((idx.length * RAT.keep) / 3) * 3;
+      const [low] = S.simplify(idx, pos, 3, want, 0.08);
+      this.far.geometry.setIndex(new THREE.BufferAttribute(low, 1));
+      this.lodReady = true;
+      return { full: idx.length / 3, far: low.length / 3 };
+    } catch (e) { console.warn('Rat LOD unavailable, drawing every rat in full:', e); return null; }
   }
 
   setWorld(world) {
@@ -2232,7 +2266,7 @@ class Rats {
   }
 
   update(dt, world, player, time) {
-    this.time = time;
+    this.time = time; this.frame++;
     this.compact();
     this.buildGrid(world);
     const n = this.n, gw = world.gw, gd = world.gd;
@@ -2245,6 +2279,7 @@ class Rats {
     }
     this.lastPx = px; this.lastPz = pz;
     const pvx = this.pvx, pvz = this.pvz, pack = this.pack;
+    const AP = RAT.approach, TH = RAT.think, far2 = TH.far * TH.far, beat = this.frame % TH.every;
     let packNow = 0;
 
     const clouds = this.clouds, wave = this.wave, baits = this.baits;
@@ -2303,7 +2338,9 @@ class Rats {
       if (st === HUNT) {
         const d = Math.sqrt(d2p) + 1e-4;
         if (d < 8 && !bait) packNow++;
-        if (this.kind[i]) {
+        const coast = d2p > far2 && (i % TH.every) !== beat && !this.kind[i] && !bait && this.lunge[i] <= 0;
+        if (coast) { dvx = this.vx[i]; dvz = this.vz[i]; }
+        else if (this.kind[i]) {
           this.stalkers.push(i);
           const open = d < 18 && pathDist[c] * CELL < d * 1.35 + 3;
           if (this.lunge[i] < 0) {
@@ -2348,16 +2385,17 @@ class Rats {
             dvx = this.vx[i] = tx * sp * RAT.lungeSpeed; dvz = this.vz[i] = tz * sp * RAT.lungeSpeed;
           }
         } else { dvx = world.dirX[c] * sp; dvz = world.dirZ[c] * sp; }
-        if (!bait && !this.kind[i] && this.lunge[i] <= 0 && d > RAT.group.free && this.flock(c, ci, cj, x, z, dvx, dvz, sp, counted, world)) { dvx = this.fvx; dvz = this.fvz; }
+        if (!coast && !bait && !this.kind[i] && this.lunge[i] <= 0 && d > RAT.group.free && this.flock(c, ci, cj, x, z, dvx, dvz, sp, counted, world)) { dvx = this.fvx; dvz = this.fvz; }
         // Scurry like a real rat: dash off at a slant, freeze, dash again. Each rat keeps its own beat; one
         // scrambling up something keeps going, or a freeze drops it back off a car or barricade.
-        if (!this.kind[i] && this.lunge[i] <= 0 && this.pitch[i] < 0.5) {
+        if (!coast && !this.kind[i] && this.lunge[i] <= 0 && this.pitch[i] < 0.5) {
           const G = RAT.gait, f0 = this.flank[i] * 7.31, cyc = G.cycle[0] + (G.cycle[1] - G.cycle[0]) * (f0 - Math.floor(f0));
           const u = time / cyc + f0, beat = Math.floor(u);
           let h = Math.sin(beat * 12.9898 + f0 * 78.233) * 43758.5453; h -= Math.floor(h);
           const m = u - beat < G.run ? G.dash : G.rest, w = (h - 0.5) * 2 * G.zig;
           const ox = -dvz * w, oz = dvx * w;
-          dvx = (dvx + ox) * m; dvz = (dvz + oz) * m;
+          const k = Math.min(1, Math.max(0, (d - AP.near) / AP.band)), pace = AP.close + (AP.far - AP.close) * k;
+          dvx = (dvx + ox) * m * pace; dvz = (dvz + oz) * m * pace;
         }
       } else if (st === INWAVE) {
         // Hold the slot in the moving formation, which shrinks and swells with the pack (wave.k).
@@ -2411,7 +2449,7 @@ class Rats {
 
       // Capped separation: a pile-up on one cell would otherwise go quadratic.
       const cnt = cc[c];
-      if (cnt > 1) {
+      if (cnt > 1 && (st !== HUNT || d2p <= far2 || (i % TH.every) === beat)) {
         const s = cs[c], checks = Math.min(cnt, RAT.sepChecks), off = (i * 7) % cnt;
         const soft = 0.35 / (1 + dens * 0.12);
         for (let t = 0; t < checks; t++) {
@@ -2518,11 +2556,31 @@ class Rats {
     return Math.sin(Math.PI * Math.max(0, 1 - this.lunge[i] / lt)) * (b ? 1.1 : 0.6);
   }
 
+  // Packs the rats the camera can see into the instance buffers; rats behind you or off screen cost nothing to draw.
   writeInstances() {
-    const m = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor.array, an = this.anim.array, n = this.n;
-    const run = RAT_ANIM.run, idle = RAT_ANIM.idle;
+    const near = this.mesh, far = this.far, n = this.n;
+    const run = RAT_ANIM.run, idle = RAT_ANIM.idle, cam = this.camera;
+    let P = null, cx = 0, cy = 0, cz = 0;
+    if (cam) {
+      cam.updateMatrixWorld();
+      this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      P = this.frustum.planes; cx = cam.position.x; cy = cam.position.y; cz = cam.position.z;
+    }
+    const lod2 = this.lodReady && cam ? RAT.lod * RAT.lod : Infinity;
+    let wn = 0, wf = 0;
     for (let i = 0; i < n; i++) {
-      const s = this.size[i], c = Math.cos(this.yaw[i]) * s, sn = Math.sin(this.yaw[i]) * s;
+      const s = this.size[i];
+      // Margin covers the rat's length, a pounce's hop and a frame of fast turning.
+      if (P) {
+        const x = this.x[i], y = this.y[i] + 0.4, z = this.z[i], r = 1.6 * s;
+        let inside = true;
+        for (let k = 0; k < 6 && inside; k++) { const pl = P[k], nv = pl.normal; inside = nv.x * x + nv.y * y + nv.z * z + pl.constant > -r; }
+        if (!inside) continue;
+      }
+      const ex = this.x[i] - cx, ey = this.y[i] - cy, ez = this.z[i] - cz, low = ex * ex + ey * ey + ez * ez > lod2;
+      const B = low ? far : near, slot = low ? wf++ : wn++;
+      const m = B.instanceMatrix.array, col = B.instanceColor.array, an = B.anim.array;
+      const c = Math.cos(this.yaw[i]) * s, sn = Math.sin(this.yaw[i]) * s;
       const cp = Math.cos(this.pitch[i]), sp = Math.sin(this.pitch[i]);
       const hop = this.hop(i);
       // Running rats step through the run cycle as far as they travel; still ones loop the idle at their own offset.
@@ -2532,14 +2590,15 @@ class Rats {
       const clip = moving ? run : idle;
       const f = coiled ? 3 + Math.abs(Math.sin(this.time * 30)) * 0.8 : moving ? (this.phase[i] / (Math.PI * 2)) * run.len : this.time * idle.fps + this.phase[i] * 2.2;
       const fl = Math.floor(f), fa = ((fl % clip.len) + clip.len) % clip.len;
-      an[i * 3] = clip.start + fa; an[i * 3 + 1] = clip.start + (fa + 1) % clip.len; an[i * 3 + 2] = f - fl;
-      const o = i * 16;
+      const fA = clip.start + fa, fB = clip.start + (fa + 1) % clip.len, ao = this.animOf;
+      an[slot * 3] = ao[i * 3] = fA; an[slot * 3 + 1] = ao[i * 3 + 1] = fB; an[slot * 3 + 2] = ao[i * 3 + 2] = f - fl;
+      const o = slot * 16;
       m[o] = c; m[o + 1] = 0; m[o + 2] = -sn; m[o + 3] = 0;
       // Heading, then nose-up pitch about the rat's own side axis.
       m[o + 4] = -sn * sp; m[o + 5] = s * cp; m[o + 6] = -c * sp; m[o + 7] = 0;
       m[o + 8] = sn * cp; m[o + 9] = s * sp; m[o + 10] = c * cp; m[o + 11] = 0;
       m[o + 12] = this.x[i]; m[o + 13] = this.y[i] + hop; m[o + 14] = this.z[i]; m[o + 15] = 1;
-      const q = i * 3;
+      const q = slot * 3;
       const hot = this.burn[i] > 0, flick = 0.7 + 0.3 * Math.sin(this.phase[i] * 9);
       if (this.gold[i]) { const g = 1.6 + 0.4 * Math.sin(this.time * 9); col[q] = g * 1.25; col[q + 1] = g; col[q + 2] = 0.25; continue; }
       if (this.state[i] === SICK && !hot) { col[q] = this.cr[i] * 0.6; col[q + 1] = 0.85; col[q + 2] = this.cb[i] * 0.7; continue; }
@@ -2547,9 +2606,11 @@ class Rats {
       // A Biter flushes red as it crouches to spring.
       if (this.kind[i] && this.lunge[i] < 0 && !hot) col[q] = 0.75 + 0.35 * Math.sin(this.time * 40);
     }
-    this.mesh.count = n;
-    // Upload only the live rows, not all MAX_RATS. A zero-length range would make WebGL2 upload the whole array.
-    if (n) for (const a of [this.mesh.instanceMatrix, this.anim, this.mesh.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    // Upload only the drawn rows, not all MAX_RATS. A zero-length range would make WebGL2 upload the whole array.
+    for (const [B, w] of [[near, wn], [far, wf]]) {
+      B.count = w;
+      if (w) for (const a of [B.instanceMatrix, B.anim, B.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, w * a.itemSize); a.needsUpdate = true; }
+    }
   }
 }
 
@@ -5218,7 +5279,7 @@ class BiterDirector {
 
   // Two pulsing red points on each Biter's face; one shuts while it's stunned.
   drawEyes() {
-    const r = this.rats, P = this.pos, an = r.anim.array, e = this.e3;
+    const r = this.rats, P = this.pos, an = r.animOf, e = this.e3;
     let n = 0;
     for (let i = 0; i < r.n && n < EYES; i++) {
       if (!r.kind[i] || r.dead[i]) continue;
@@ -7141,6 +7202,8 @@ const music = new Music();
 sfx.onDuck = (to, secs) => music.duck(to, secs);
 const kit = await loadModels();
 const rats = new Rats(scene, kit.rat);
+rats.camera = camera;
+rats.makeLod();
 const fx = new FX(scene, kit.rat);
 fx.groundAt = (x, z) => (world ? world.hgt[world.cellOf(x, z)] : 0);
 fx.wallAt = (x, z) => !world || x < 0 || z < 0 || x > world.W || z > world.D || world.blocked[world.cellOf(x, z)] === 1;

@@ -5983,7 +5983,7 @@ function glowMat(hex) {
 // Longest side in hold units at each stage (the Nail Gun is 0.48); long ones are turned out to show their side.
 // Bounds for a slug not yet moulded, so the glows still sit on a sensible muzzle.
 const NO_META = { min: [-0.15, -0.2, -0.5], max: [0.15, 0.2, 0.5], tip: [0, 0.05, -0.5] };
-const LEN = { pyro: [0.55, 0.8, 1.05, 1.05], rail: [0.55, 0.8, 1.2, 1.3], amp: [0.55, 0.8, 0.8, 0.72], mage: [0.55, 0.8, 1.05, 0.75], pilot: [0.58, 0.58, 0.58, 0.58] };
+const LEN = { pyro: [0.55, 0.8, 1.05, 1.05], rail: [0.55, 0.8, 1.2, 1.3], amp: [0.55, 0.8, 0.8, 0.6], mage: [0.55, 0.8, 1.05, 0.75], pilot: [0.58, 0.58, 0.58, 0.58] };
 
 // Builds stage 1-4 of a class's weapon: { obj, tip, turn, animate(t) }. `tip` is the muzzle.
 function buildWeapon(cls, stage) {

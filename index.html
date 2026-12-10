@@ -544,18 +544,19 @@ const STOMP = { radius: 2.8, scare: 7, minAir: 0.3, cool: 1.5 };
 const RAT = {
   speed: 7, speedVar: 1.5,
   // Hunting rats scurry: each `cycle`-second beat they dash (at `dash` x speed, off to a new side by up to `zig`) for
-  // the `run` fraction, then freeze. Averages about 0.9 x speed.
-  gait: { cycle: [0.6, 1.3], run: 0.68, dash: 1.3, rest: 0.08, zig: 0.6 },
+  // the `run` fraction, then freeze. Averages about 0.94 x speed.
+  gait: { cycle: [0.6, 1.3], run: 0.78, dash: 1.18, rest: 0.08, zig: 0.3 },
   hp: 1,
   biteRange: 1.7, biteDps: 1.45, maxBiters: 12,
   sepChecks: 8, sepDist: 0.85,
-  // Up close: under packMin rats near you they circle and dart in to bite; at packMin they all rush.
-  packMin: 6, orbit: 4.6, lungeRange: 5.5, lungeTime: 0.3, lungeSpeed: 2.4, climbSpeed: 4,
+  // Up close: under packMin rats near you they circle and dart in to bite (`dart` tries a second); at packMin they
+  // all rush. Each rat comes at you up to `flank` radians off the straight line, so the pack surrounds you.
+  packMin: 3, dart: 3, flank: 0.55, orbit: 4.6, lungeRange: 5.5, lungeTime: 0.3, lungeSpeed: 2.4, climbSpeed: 4,
   // Rats round your legs (within crowdRange) each slow you by `wade`, up to maxSlow: a horde bogs you down.
   crowdRange: 2.6, wade: 0.035, maxSlow: 0.65,
-  // Under `company` rats close by, a hunter drifts toward a bunch of `min`+ hunters ahead of it on its way to you;
+  // Under `company` rats close by, a hunter drifts toward a bunch of `min`+ hunters within 60 deg of its way to you;
   // stragglers `lead` studs behind their bunch speed to `hurry`. Nobody waits. Within `free` studs they just attack.
-  group: { free: 8, min: 3, company: 4, pull: 1.6, ahead: 0, lead: 3, hurry: 1.45 },
+  group: { free: 8, min: 3, company: 4, pull: 0.8, ahead: 0.5, lead: 3, hurry: 1.45 },
 };
 
 // The Biter (biter.js): a lone stalker that crouches within `pounce` studs, leaps and latches on, biting `dps` until
@@ -2086,7 +2087,7 @@ class Rats {
     this.size[i] = 0.85 + R() * 0.4; this.speed[i] = RAT.speed + (R() - 0.5) * 2 * RAT.speedVar;
     this.phase[i] = R() * 6.28; this.state[i] = state; this.dead[i] = 0;
     this.wu[i] = 0; this.wv[i] = 0; this.wh[i] = 0; this.burn[i] = 0; this.gen[i] = 0; this.gold[i] = 0;
-    this.flank[i] = (R() - 0.5) * 2.2; this.lunge[i] = 0; this.cool[i] = R() * 1.5; this.pitch[i] = 0; this.kind[i] = 0;
+    this.flank[i] = (R() - 0.5) * 2 * RAT.flank; this.lunge[i] = 0; this.cool[i] = R() * 1.5; this.pitch[i] = 0; this.kind[i] = 0;
     const c = COATS[Math.floor(R() * COATS.length)], v = 0.9 + R() * 0.2;
     this.cr[i] = c[0] * v; this.cg[i] = c[1] * v; this.cb[i] = c[2] * v;
     return i;
@@ -2341,7 +2342,7 @@ class Rats {
             const ul = Math.hypot(ux, uz) + 1e-4; ux /= ul; uz /= ul;
           }
           dvx = ux * sp; dvz = uz * sp;
-          if (this.cool[i] <= 0 && d < RAT.lungeRange && d > 1.2 && !above && (pack >= RAT.packMin || Math.random() < dt * 1.5)) {
+          if (this.cool[i] <= 0 && d < RAT.lungeRange && d > 1.2 && !above && (pack >= RAT.packMin || Math.random() < dt * RAT.dart)) {
             this.lunge[i] = RAT.lungeTime; this.cool[i] = 1.5 + Math.random() * 1.5;
             dvx = this.vx[i] = tx * sp * RAT.lungeSpeed; dvz = this.vz[i] = tz * sp * RAT.lungeSpeed;
           }
@@ -7686,7 +7687,7 @@ requestAnimationFrame(frame);
 
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
 window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar,
-  pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
+  RAT, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>
 

@@ -46,6 +46,7 @@ img { display: block; }
 #hud { position: fixed; inset: 0; pointer-events: none; }
 #hud button, #hud #hotbar { pointer-events: auto; }
 #hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(200, 0, 0, 0.75) 100%); transition: opacity 0.12s; }
+#gnaw { position: absolute; left: 0; right: 0; bottom: 0; height: 34%; opacity: 0; pointer-events: none; transform-origin: 50% 100%; background: linear-gradient(to top, rgba(170, 8, 0, 0.8), rgba(120, 0, 0, 0.35) 40%, transparent); }
 #perf { position: absolute; top: 8px; left: 12px; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; }
 #objective { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 6px 16px; border-radius: 4px; font-family: var(--display); font-size: 15px; letter-spacing: 0.03em; white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
 /* Health on top; under it the money, with the cash coming in counting up to its left. */
@@ -167,10 +168,7 @@ h2.win { color: var(--good); } h2.lose { color: var(--bad); }
 .cashpill { display: flex; align-items: center; gap: 4px; padding: 2px 12px 2px 4px; border-radius: 4px; border: 2px solid #000; background: #0e0f11; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6); font-family: var(--display); font-size: 20px; color: var(--gold); white-space: nowrap; }
 .cashpill img { width: 32px; height: 32px; }
 #logo { width: min(300px, 46vw); height: auto; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.6)); }
-.headr { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-.shopcta { display: flex; align-items: center; gap: 6px; padding: 4px 16px 4px 6px; border-radius: 4px; border: 2px solid #000; background: var(--hazard); color: var(--hazard-ink); font-family: var(--display); font-size: 18px; box-shadow: var(--bevel); }
-.shopcta img { width: 34px; height: 34px; }
-.shopcta:active, .big:active, .tile:active, .card:active:not([disabled]) { transform: translateY(1px); }
+.big:active, .tile:active, .card:active:not([disabled]) { transform: translateY(1px); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .card { text-align: left; padding: 10px; border-radius: 4px; border: 2px solid #000; background: var(--dither), linear-gradient(180deg, var(--plate-hi), var(--plate-2)); box-shadow: var(--bevel); display: flex; gap: 10px; align-items: center; transition: transform 0.08s, filter 0.15s; }
 .card:hover:not([disabled]) { filter: brightness(1.15); }
@@ -187,12 +185,6 @@ h2.win { color: var(--good); } h2.lose { color: var(--bad); }
 #rStats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
 #rStats div { background: #0e0f11; border: 2px solid #000; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6); border-radius: 3px; padding: 9px; color: var(--muted); font-weight: 600; font-size: 13px; }
 #rStats b { display: block; color: var(--text); font-family: var(--display); font-weight: 400; font-size: 22px; }
-#rNext { display: block; width: 100%; margin: -6px 0 14px; padding: 9px 10px; border: 2px solid #000; border-radius: 3px; cursor: pointer; text-align: left;
-  background: linear-gradient(90deg, rgba(255, 200, 26, 0.3) var(--p), #0e0f11 var(--p)); color: var(--muted); font: 600 13px 'Montserrat', system-ui, sans-serif; }
-#rNext b { color: var(--text); }
-#rNext.can { background: var(--hazard); color: var(--hazard-ink); }
-#rNext.can b { color: var(--hazard-ink); }
-#rNext.hidden { display: none; }
 .big { display: block; width: 100%; padding: 12px; margin-top: 8px; border-radius: 4px; border: 2px solid #000; background: linear-gradient(180deg, #ffd84a, var(--hazard) 60%, #e0a800); color: var(--hazard-ink); font-family: var(--display); font-size: 17px; letter-spacing: 0.03em; box-shadow: var(--bevel); }
 .big.ghost { background: var(--dither), linear-gradient(180deg, var(--plate-hi), var(--plate-2)); color: var(--text); }
 .big[disabled] { opacity: 0.45; cursor: default; filter: grayscale(0.7); }
@@ -391,20 +383,12 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
   background: radial-gradient(farthest-corner circle at calc(var(--mx) * 100%) calc(var(--my) * 100%), hsl(0 0% 94% / 0.85) 0%, hsl(0 0% 72% / 0.15) 28%, #000 90%); }
 .cglare { inset: 0; z-index: 4; opacity: 0.5; mix-blend-mode: overlay;
   background: radial-gradient(farthest-corner circle at calc(var(--mx) * 100%) calc(var(--my) * 100%), hsl(185 100% 96%) 0%, hsl(0 0% 40% / 0.25) 55%, hsl(0 0% 0% / 0.35) 110%); }
+/* Their images (glitter, and on a framed card masks to the frame's shape that leave the text plate plain) are set
+   by cards.js foilRules(). */
 .cfoil2 { inset: 0; z-index: 4; opacity: 0.55; mix-blend-mode: color-dodge;
-  background: repeating-linear-gradient(125deg, #000 0%, hsl(195 70% 62%) 2.5%, hsl(300 65% 64%) 5%, #000 8%), var(--glitter);
   background-size: 320% 320%, 90px 90px; background-position: calc(var(--mx) * 100%) calc(var(--my) * 100%), 0 0; background-blend-mode: screen; }
 .cfoil3 { inset: 0; z-index: 4; opacity: 0.8; mix-blend-mode: color-dodge; filter: brightness(0.85) contrast(1.5) saturate(0.95);
-  background: var(--glitter),
-    linear-gradient(-30deg, hsl(0 60% 62%), hsl(40 60% 62%), hsl(90 55% 58%), hsl(180 55% 58%), hsl(215 60% 64%), hsl(285 50% 64%), hsl(0 60% 62%), hsl(40 60% 62%), hsl(90 55% 58%), hsl(180 55% 58%), hsl(215 60% 64%), hsl(285 50% 64%), hsl(0 60% 62%));
   background-size: 90px 90px, 400% 400%; background-position: 0 0, calc(25% + var(--mx) * 50%) calc(25% + var(--my) * 50%); background-blend-mode: soft-light; }
-/* On a framed card the foil follows the frame's own shape and window, and leaves the text plate plain, as real cards do. */
-.rcard.framed .cfoil2 {
-  -webkit-mask: var(--plate), var(--fm) 0 0 / 100% 100% no-repeat; -webkit-mask-composite: xor;
-  mask: var(--plate), var(--fm) 0 0 / 100% 100% no-repeat; mask-composite: exclude; }
-.rcard.framed .cfoil3, .rcard.framed .cglare {
-  -webkit-mask: var(--win), var(--plate), var(--fm) 0 0 / 100% 100% no-repeat; -webkit-mask-composite: source-over, xor;
-  mask: var(--win), var(--plate), var(--fm) 0 0 / 100% 100% no-repeat; mask-composite: add, exclude; }
 
 /* Held cards in the pause menu and results. */
 #pCards, #rCards { width: 100%; }
@@ -425,6 +409,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="hud" class="hidden">
   <div id="hurt"></div>
+  <div id="gnaw"></div>
   <div id="perf"></div>
   <div id="objective"></div>
   <div id="bossbar" class="hidden"><b>THE RAT KING</b><div class="bt"><i id="bossfill"></i></div></div>
@@ -460,13 +445,9 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v41 · Dec 10, 12:37 PM</div>
+    <div id="ver">v42 · Dec 10, 1:07 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
-      <div class="headr">
-        <div class="cashpill"><img data-art="cash" alt=""><span id="mMoney">$0</span></div>
-        <button id="mShop" class="shopcta"><img data-art="shop" alt="">Shop</button>
-      </div>
     </div>
     <div id="classes"></div>
     <div id="jobs" class="grid"></div>
@@ -519,7 +500,6 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <h2 id="rTitle"></h2>
     <div id="rStats"></div>
     <div id="rCards"></div>
-    <button id="rNext" class="hidden"></button>
     <button id="rRetry" class="big">Play again</button>
     <button id="rMenu" class="big ghost">Back to menu</button>
   </div>
@@ -587,24 +567,24 @@ const GOLD = { every: [35, 60], life: 22, speedMul: 1.5, pay: 50, frenzy: 8 };
 // out-hoses the one before it with the same upgrades, so buying one is never a step down.
 const GUNS = [
   { id: 'nail', name: 'Nail Gun', short: 'Nail Gun', price: 0, rate: 6, mag: 24, reload: 1.2, pellets: 1, spread: 0.012, pierce: 2, color: '#ffd84a', blurb: 'Your starter. One nail per shot, quick to reload.' },
-  { id: 'scatter', name: 'Nail Scattergun', short: 'Scattergun', price: 3000, rate: 2.4, mag: 10, reload: 1.3, pellets: 10, spread: 0.07, pierce: 2, multiStep: 3, color: '#ff9a3c', blurb: 'Ten nails per blast. Tears holes in clumps.' },
-  { id: 'mini', name: 'Nail Minigun', short: 'Minigun', price: 30000, rate: 20, mag: 180, reload: 2.6, pellets: 1, spread: 0.03, pierce: 3, color: '#7ad7ff', blurb: 'A wall of nails. Huge magazine, slow reload.' },
+  { id: 'scatter', name: 'Nail Scattergun', short: 'Scattergun', price: 1000, rate: 2.4, mag: 10, reload: 1.3, pellets: 10, spread: 0.07, pierce: 2, multiStep: 3, color: '#ff9a3c', blurb: 'Ten nails per blast. Tears holes in clumps.' },
+  { id: 'mini', name: 'Nail Minigun', short: 'Minigun', price: 6000, rate: 20, mag: 180, reload: 2.6, pellets: 1, spread: 0.03, pierce: 3, color: '#7ad7ff', blurb: 'A wall of nails. Huge magazine, slow reload.' },
 ];
 
-// Shared by every gun, so they carry over when you buy the next one. The shop is the slow, lasting climb across runs
-// (about three good runs for the Scattergun, a dozen for the Minigun); run cards are the fast power within a run.
+// Shared by every gun, so they carry over when you buy the next one. Everything resets each run, so prices fit one
+// run's earnings: Scattergun around round 4, Minigun around round 8, the whole shop by about round 13.
 const GUN_UPS = [
-  { id: 'mag', name: 'Bigger Mag', desc: '+50% nails per magazine', base: 800, max: 4 },
-  { id: 'rate', name: 'Faster Shooting', desc: '+15% fire rate', base: 1100, max: 5 },
-  { id: 'multi', name: 'Multi Shot', desc: 'More nails per shot', base: 2200, max: 3 },
-  { id: 'heat', name: 'Heated Nails', desc: 'Hits set nearby rats on fire; fire spreads more each level', base: 2700, max: 3 },
-  { id: 'pierce', name: 'Longer Nails', desc: 'Each nail goes through +1 rat', base: 1400, max: 3 },
+  { id: 'mag', name: 'Bigger Mag', desc: '+50% nails per magazine', base: 150, max: 4 },
+  { id: 'rate', name: 'Faster Shooting', desc: '+15% fire rate', base: 200, max: 5 },
+  { id: 'multi', name: 'Multi Shot', desc: 'More nails per shot', base: 450, max: 3 },
+  { id: 'heat', name: 'Heated Nails', desc: 'Hits set nearby rats on fire; fire spreads more each level', base: 550, max: 3 },
+  { id: 'pierce', name: 'Longer Nails', desc: 'Each nail goes through +1 rat', base: 300, max: 3 },
 ];
 
 const GEAR_UPS = [
-  { id: 'health', name: 'Thick Overalls', desc: '+25 max health', base: 600, max: 4 },
-  { id: 'cloud', name: 'Bigger Cloud', desc: '+2 studs exterminator spray radius', base: 900, max: 3 },
-  { id: 'linger', name: 'Strong Formula', desc: 'Exterminator spray lasts +3 seconds', base: 900, max: 3 },
+  { id: 'health', name: 'Thick Overalls', desc: '+25 max health', base: 150, max: 4 },
+  { id: 'cloud', name: 'Bigger Cloud', desc: '+2 studs exterminator spray radius', base: 200, max: 3 },
+  { id: 'linger', name: 'Strong Formula', desc: 'Exterminator spray lasts +3 seconds', base: 200, max: 3 },
 ];
 
 const upCost = (u, l) => Math.round(u.base * Math.pow(2, l));
@@ -937,48 +917,27 @@ function setClass(el, cls, on) {
 
 // ---- save.js ----
 
-// The save in localStorage: money, guns, shared upgrades, gear and records. Loading migrates older saves.
+// The save in localStorage holds only the profile: records, class and settings. Money, guns and upgrades belong to
+// one run, so every Survival run starts from $0 and the Nail Gun.
 const SAVE_KEY = 'pest-proto-v2';
+const PROFILE = ['bestWave', 'bestStreak', 'cls', 'autoRounds'];
 
 function loadSave() {
-  const d = { money: 0, owned: { nail: true }, nailUp: {}, up: {}, bestWave: 0, poison: POISON.start, cls: 'pyro' };
+  const d = { bestWave: 0, bestStreak: 0, cls: 'pyro', autoRounds: false };
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (s) Object.assign(d, s);
-    else {
-      // v1 sold a rifle, scattergun and cone spray that are gone: keep progress, refund what was spent on them.
-      const o = JSON.parse(localStorage.getItem('pest-proto-v1'));
-      if (o) {
-        let refund = (o.owned?.shotgun ? 300 : 0) + (o.owned?.spray ? 600 : 0);
-        for (const [id, base] of [['rate', 120], ['pierce', 200], ['nozzle', 180]]) for (let l = 0; l < (o.up?.[id] || 0); l++) refund += Math.round(base * 1.6 ** l);
-        Object.assign(d, { money: (o.money || 0) + refund, bestWave: o.bestWave || 0, up: { health: o.up?.health || 0 } });
-      }
-    }
+    if (s) for (const k of PROFILE) if (k in s) d[k] = s[k];
   } catch {}
-  delete d.cleared; // which story jobs were beaten; the jobs are gone
-  // The Rivet Launcher was pulled from the shop: give back what it and its upgrades cost.
-  if (d.owned.rivet) {
-    let refund = 1800;
-    for (const [id, base] of [['mag', 90], ['rate', 120], ['multi', 250], ['heat', 300], ['pierce', 160]]) for (let l = 0; l < (d.gunUp?.rivet?.[id] || 0); l++) refund += Math.round(base * 2.2 * 1.6 ** l);
-    d.money += refund; delete d.owned.rivet; if (d.gunUp) delete d.gunUp.rivet;
-  }
-  // Upgrades used to be bought per gun: each now keeps the best gun's level for free, and the other copies are refunded.
-  if (d.gunUp) {
-    const mul = { nail: 1, scatter: 1.5, mini: 3 }, base = { mag: 90, rate: 120, multi: 250, heat: 300, pierce: 160 };
-    const paid = (gid, id, l) => { let c = 0; for (let k = 0; k < l; k++) c += Math.round(base[id] * (mul[gid] || 1) * 1.6 ** k); return c; };
-    for (const u of GUN_UPS) {
-      const have = Object.entries(d.gunUp).map(([gid, ups]) => [gid, ups[u.id] || 0]).sort((a, b) => b[1] - a[1]);
-      const keep = Math.min(u.max, have[0]?.[1] || 0);
-      d.nailUp[u.id] = Math.max(d.nailUp[u.id] || 0, keep);
-      have.forEach(([gid, l], k) => { d.money += paid(gid, u.id, l) - (k ? 0 : paid(gid, u.id, keep)); });
-    }
-    delete d.gunUp;
-  }
-  return d;
+  return freshKit(d);
+}
+
+// A run's starting kit. allGuns: the stress test hands you every gun to try.
+function freshKit(save, allGuns = false) {
+  return Object.assign(save, { money: 0, owned: Object.fromEntries(GUNS.filter((g) => allGuns || !g.price).map((g) => [g.id, true])), nailUp: {}, up: {}, poison: POISON.start });
 }
 
 function persistSave(save) {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {}
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.fromEntries(PROFILE.map((k) => [k, save[k]])))); } catch {}
 }
 
 // ---- streettex.js ----
@@ -4505,9 +4464,9 @@ const UP_STAT = {
 const GEAR_STAT = { health: ['Max health', (s) => s.hp], cloud: ['Spray radius', (s) => `${s.cloud} studs`], linger: ['Spray lasts', (s) => `${s.linger}s`] };
 const row = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
 
-// The shop overlay, used from the menu and mid-run (B). Tabs for guns, upgrades and gear; tiles on the left, the
+// The shop overlay, opened mid-run (B). Tabs for guns, upgrades and gear; tiles on the left, the
 // selected item with its buy button on the right. onChange runs after every purchase.
-function createShop(save, persist, onChange, guns) {
+function createShop(save, onChange, guns) {
   const $ = (id) => document.getElementById(id);
   const view = new ShopView(GUNS.map((g) => ({ key: 'gun:' + g.id, model: guns[GUN_MODEL[g.id]] })));
   $('shopView').querySelector('.svart').prepend(view.canvas);
@@ -4586,7 +4545,7 @@ function createShop(save, persist, onChange, guns) {
 
   const pay = (cost, apply) => {
     if (save.money < cost) return;
-    save.money -= cost; apply(); persist(); popKey = item; render(); onChange();
+    save.money -= cost; apply(); popKey = item; render(); onChange();
   };
   function buySelected() {
     const [kind, id] = item.split(':'), e = entry(item);
@@ -4612,26 +4571,18 @@ function createShop(save, persist, onChange, guns) {
   });
 
   return {
-    // focus: a shop key to open on (its tab and tile) instead of the current gun.
-    open(gunId, focus) {
+    open(gunId) {
       if (gunId) sel = gunId;
-      if (focus?.startsWith('gun:')) sel = focus.slice(4);
-      tab = focus ? focus.split(':')[0] : 'gun'; item = focus || 'gun:' + sel;
-      if (tab === 'up' && !save.owned[sel]) sel = GUNS.find((g) => save.owned[g.id]).id;
+      if (!save.owned[sel]) sel = 'nail';
+      tab = 'gun'; item = 'gun:' + sel;
       ack(); render(); $('shopPanel').classList.remove('hidden'); view.start();
     },
     close() { ack(); $('shopPanel').classList.add('hidden'); view.stop(); },
     get isOpen() { return !$('shopPanel').classList.contains('hidden'); },
-    // Offers that became affordable since you last opened the shop: flagged once a session, not every time you can pay.
+    // Offers that became affordable since you last opened the shop: flagged once a run, not every time you can pay.
     fresh() { return offers().filter((k) => !seen.has(offerKey(k))); },
-    // The thing to save up for: the next gun, then the cheapest upgrade left. { key, name, cost, can } or null.
-    nextGoal() {
-      const g = GUNS.find((x) => !save.owned[x.id]);
-      const key = g ? 'gun:' + g.id : keysFor('up').filter((k) => !entry(k).done).sort((a, b) => entry(a).cost - entry(b).cost)[0];
-      if (!key) return null;
-      const e = entry(key);
-      return { key, name: e.name, cost: e.cost, can: e.can };
-    },
+    // A new run starts with nothing seen, so its first affordable gun is flagged again.
+    reset() { seen.clear(); },
   };
 }
 
@@ -5438,27 +5389,24 @@ class BiteRing {
 // ---- onyou.js ----
 
 const TAU = Math.PI * 2;
-// Camera-space x of the clinging rats along the bottom edge, filled in this order on each side.
-const LEFT = [-0.4, -0.17, -0.29, -0.06], RIGHT = [0.38, 0.15, 0.27, 0.04];
-const NEAR_Z = -0.55, VIEW_LEN = 0.2; // how far in front of your eye they sit, and their length there
-const BIG = 8; // instance slot of a latched Biter
+const NEAR_Z = -0.55, VIEW_LEN = 0.2; // how far in front of your eye the latched Biter sits, and a rat's length there
+const GNAW_FULL = 8; // rats biting at once for the full glow along the bottom of the view
 
-// What's on you: bite marks by the crosshair (biteui.js), rats clinging along the bottom of the view when you're
-// swarmed, and a latched Biter riding on your side of the view.
+// What's on you: bite marks by the crosshair (biteui.js), a red glow rising from the bottom of the view as rats at
+// your feet bite (damage from below shows along the bottom edge, as in Halo 3), and a latched Biter riding on your view.
 class OnYou {
-  constructor(vmRoot, ratKit, ringEl, clawEl, jumpBtn) {
-    this.jumpBtn = jumpBtn;
+  constructor(vmRoot, ratKit, ringEl, clawEl, jumpBtn, gnawEl) {
+    this.jumpBtn = jumpBtn; this.gnawEl = gnawEl; this.gnaw = 0; this.gnawPop = 0; this.lastBiters = 0;
     this.ring = new BiteRing(ringEl, clawEl); this.dirs = new Float32Array(DIRS);
     const geo = ratKit.geo.clone();
-    this.anim = new THREE.InstancedBufferAttribute(new Float32Array((BIG + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.anim = new THREE.InstancedBufferAttribute(new Float32Array(3), 3).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAnim', this.anim);
-    this.mesh = new THREE.InstancedMesh(geo, ratMaterial(ratKit, 0.1), BIG + 1);
+    this.mesh = new THREE.InstancedMesh(geo, ratMaterial(ratKit, 0.1), 1);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     this.mesh.frustumCulled = false; this.mesh.count = 0;
     vmRoot.add(this.mesh);
     this.scale = VIEW_LEN / ratKit.size.z;
-    this.slots = [...LEFT, ...RIGHT].map((x) => ({ x, on: 0, hold: 0, ph: Math.random() * 50 }));
     this.big = { on: 0, side: 1 };
     this.kit = ratKit; this.eyeV = eyeVerts(ratKit); this.e3 = [0, 0, 0];
     this.eyePos = new Float32Array(6);
@@ -5476,7 +5424,7 @@ class OnYou {
   }
 
   clear() {
-    for (const s of this.slots) { s.on = 0; s.hold = 0; }
+    this.gnaw = this.gnawPop = this.lastBiters = 0; this.gnawEl.style.opacity = 0;
     this.big.on = 0; this.mesh.count = 0; this.eyes.visible = false;
     this.ring.clear(); this.jumpBtn.classList.remove('shake');
   }
@@ -5485,25 +5433,29 @@ class OnYou {
     this.t += dt;
     const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
     this.dirs.fill(0);
-    let left = 0, right = 0;
     for (let k = 0; k < rats.biteN; k++) {
       const bx = rats.biteX[k], bz = rats.biteZ[k];
       const a = Math.atan2(bx * cy - bz * sy, -bx * sy - bz * cy); // 0 ahead, positive to the right
       this.dirs[((Math.round(a / (TAU / DIRS)) % DIRS) + DIRS) % DIRS]++;
-      if (Math.abs(a) < 1.75) { if (a < 0) left++; else right++; }
     }
     this.ring.update(dt, this.dirs, biter, this.t);
-
-    const nl = Math.min(4, (left + 1) >> 1), nr = Math.min(4, (right + 1) >> 1);
-    this.slots.forEach((s, k) => {
-      const want = k < 4 ? k < nl : k - 4 < nr;
-      if (want) s.hold = 0.5; else s.hold -= dt;
-      s.on += ((s.hold > 0 ? 1 : 0) - s.on) * Math.min(1, dt * (s.hold > 0 ? 7 : 3));
-    });
+    this.glow(dt, rats.biters);
     if (biter.latched) this.big.side = biter.on[biter.on.length - 1].side;
     this.big.on += ((biter.latched ? 1 : 0) - this.big.on) * Math.min(1, dt * (biter.latched ? 9 : 14));
     this.drawRats(biter.progress);
     this.jumpBtn.classList.toggle('shake', biter.latched);
+  }
+
+  // The glow swells with the number of rats biting, flares when more join, and throbs while you're swarmed.
+  glow(dt, n) {
+    const want = n > 0 ? 0.3 + 0.7 * Math.min(1, (n - 1) / (GNAW_FULL - 1)) : 0;
+    if (n > this.lastBiters) this.gnawPop = Math.min(1, this.gnawPop + 0.35 * (n - this.lastBiters));
+    this.lastBiters = n;
+    this.gnaw += (want - this.gnaw) * Math.min(1, dt * (want > this.gnaw ? 10 : 3));
+    this.gnawPop = Math.max(0, this.gnawPop - dt * 4);
+    const v = Math.min(1, this.gnaw * (0.88 + 0.12 * Math.sin(this.t * 17)) + 0.25 * this.gnawPop);
+    this.gnawEl.style.opacity = v.toFixed(3);
+    this.gnawEl.style.transform = `scaleY(${(0.55 + 0.45 * Math.min(1, this.gnaw + this.gnawPop * 0.3)).toFixed(3)})`;
   }
 
   drawRats(progress) {
@@ -5519,12 +5471,6 @@ class OnYou {
       col[n * 3] = rgb[0]; col[n * 3 + 1] = rgb[1]; col[n * 3 + 2] = rgb[2];
       n++;
     };
-    // Swarming rats scrabble up from below the frame, gnawing, each jittering on its own beat.
-    for (const s of this.slots) {
-      if (s.on < 0.01) continue;
-      const t = this.t + s.ph, jx = Math.sin(t * 29) * 0.006, jy = Math.abs(Math.sin(t * 21)) * 0.012;
-      put(s.x + jx, -0.62 + 0.32 * s.on + jy, NEAR_Z, this.scale, -0.55, -s.x * 0.9 + Math.sin(t * 17) * 0.14, 15, s.ph, [0.42, 0.38, 0.36]);
-    }
     // The latched Biter rides on your side of the view; it thrashes harder and slips as you shake it loose.
     const b = this.big;
     this.eyes.visible = b.on > 0.05;
@@ -5532,7 +5478,7 @@ class OnYou {
       const t = this.t, thrash = 0.01 + 0.03 * progress;
       const x = b.side * (0.34 + 0.08 * progress) + Math.sin(t * 37) * thrash, y = -0.62 + (0.4 - 0.12 * progress) * b.on + Math.sin(t * 26) * thrash;
       const flush = 0.18 * progress * (0.5 + 0.5 * Math.sin(t * 30));
-      put(x, y, NEAR_Z + 0.04, this.scale * 1.5, -0.4, -b.side * 0.55 + Math.sin(t * 19) * (0.1 + 0.25 * progress), 19, 0, [BITER_COAT[0] + flush, BITER_COAT[1], BITER_COAT[2]]);
+      put(x, y, NEAR_Z, this.scale * 1.5, -0.4, -b.side * 0.55 + Math.sin(t * 19) * (0.1 + 0.25 * progress), 19, 0, [BITER_COAT[0] + flush, BITER_COAT[1], BITER_COAT[2]]);
       // Its eyes, through the same transform.
       this.mesh.getMatrixAt(n - 1, this.m);
       const o = (n - 1) * 3;
@@ -5647,7 +5593,7 @@ const rect = (x0, y0, x1, y1) => `linear-gradient(#000 0 0) ${pct(x0 / (1 - (x1 
 function cardHTML(id, l, { key, tag } = {}) {
   const c = BY[id], r = rarityOf(id, l), art = UI_ART['card_' + id], frame = UI_ART['frame_' + r];
   const [artBox, textBox] = layout(r), w = frame && CARD_WINDOWS[r];
-  const vars = w ? `--wb:${pct(1 - w.b)};--wr:${pct(w.r)};--wt:${pct(w.t)};--fm:url(${frame});--win:${rect(w.l, w.t, 1 - w.r, 1 - w.b)};--plate:${rect(0.05, 1 - w.b + 0.02, 0.95, 0.955)}` : '';
+  const vars = w ? `--wb:${pct(1 - w.b)};--wr:${pct(w.r)};--wt:${pct(w.t)}` : '';
   return `<div class="rcard r${r}${r >= 1 ? ' holo' : ''}${frame ? ' framed' : ''}"${w ? ` style="${vars}"` : ''}>
     ${frame ? `<img class="cframe" src="${frame}" alt="">` : ''}
     <div class="cart" style="${artBox}">${art ? `<img src="${art}" alt="">` : ''}</div>
@@ -5672,12 +5618,29 @@ function glitter() {
   return c.toDataURL();
 }
 
+// The foil's big images (glitter, each frame's shape as a mask) as plain style rules. Kept out of CSS variables:
+// the foil sways every frame, and the browser re-reads a variable's whole data URL on each restyle.
+function foilRules() {
+  const g = `url(${glitter()})`;
+  let css = `.cfoil2 { background-image: repeating-linear-gradient(125deg, #000 0%, hsl(195 70% 62%) 2.5%, hsl(300 65% 64%) 5%, #000 8%), ${g}; }
+    .cfoil3 { background-image: ${g}, linear-gradient(-30deg, hsl(0 60% 62%), hsl(40 60% 62%), hsl(90 55% 58%), hsl(180 55% 58%), hsl(215 60% 64%), hsl(285 50% 64%), hsl(0 60% 62%), hsl(40 60% 62%), hsl(90 55% 58%), hsl(180 55% 58%), hsl(215 60% 64%), hsl(285 50% 64%), hsl(0 60% 62%)); }`;
+  for (let r = 1; r <= 3; r++) {
+    const w = CARD_WINDOWS[r], frame = UI_ART['frame_' + r];
+    if (!w || !frame) continue;
+    const fm = `url(${frame}) 0 0 / 100% 100% no-repeat`, win = rect(w.l, w.t, 1 - w.r, 1 - w.b), plate = rect(0.05, 1 - w.b + 0.02, 0.95, 0.955);
+    css += `.rcard.framed.r${r} .cfoil2 { -webkit-mask: ${plate}, ${fm}; -webkit-mask-composite: xor; mask: ${plate}, ${fm}; mask-composite: exclude; }
+      .rcard.framed.r${r} .cfoil3, .rcard.framed.r${r} .cglare { -webkit-mask: ${win}, ${plate}, ${fm}; -webkit-mask-composite: source-over, xor; mask: ${win}, ${plate}, ${fm}; mask-composite: add, exclude; }`;
+  }
+  const s = document.createElement('style');
+  s.textContent = css; document.head.append(s);
+}
+
 // The pick screen. Clicks are ignored for a moment after it opens, so a held trigger can't pick a card by accident.
 class CardView {
   constructor(el, sfx, onPick) {
     this.el = el; this.sfx = sfx; this.onPick = onPick; this.ids = []; this.armAt = 0;
     this.row = el.querySelector('.cardrow');
-    el.style.setProperty('--glitter', `url(${glitter()})`);
+    foilRules();
     this.row.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) this.pick(+b.dataset.i); });
     const untilt = (b) => { b.style.removeProperty('--mx'); b.style.removeProperty('--my'); };
     this.row.addEventListener('pointermove', (e) => {
@@ -7126,11 +7089,11 @@ class Input {
 // ---- hud.js ----
 
 const IDS = ['toast', 'hpfill', 'hurt', 'ammoN', 'ammoM', 'ammoNote', 'sprayCd', 'sprayT', 'poisonN', 'poison', 'btnAuto', 'break', 'breakT',
-  'objective', 'bossbar', 'bossfill', 'perf', 'moneyN', 'shopReadyT', 'shopReady', 'btnShop', 'hotbar', 'mMoney', 'jobs', 'rTitle', 'rIcon', 'rStats', 'rNext'];
+  'objective', 'bossbar', 'bossfill', 'perf', 'moneyN', 'shopReadyT', 'shopReady', 'btnShop', 'hotbar', 'jobs', 'rTitle', 'rIcon', 'rStats'];
 
 // The in-run HUD, the results screen and the menu. Only draws: the game's state is passed in.
 class Hud {
-  constructor({ touch, sfx, shop, reticle, tally, camera, renderer, save, onPickGun, onStart, onNext, onPickClass }) {
+  constructor({ touch, sfx, shop, reticle, tally, camera, renderer, save, onPickGun, onStart, onPickClass }) {
     Object.assign(this, { touch, sfx, shop, reticle, tally, camera, renderer, save });
     this.el = {};
     for (const id of IDS) this.el[id] = $(id);
@@ -7142,7 +7105,6 @@ class Hud {
       if (b) { e.stopPropagation(); onPickGun(+b.dataset.i); }
     });
     this.el.jobs.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) onStart(b.dataset.mode); });
-    this.el.rNext.addEventListener('click', (e) => onNext(e.currentTarget.dataset.key));
     $('classes').addEventListener('click', (e) => { const b = e.target.closest('[data-cls]'); if (b) onPickClass(b.dataset.cls); });
     this.credits();
   }
@@ -7211,20 +7173,8 @@ class Hud {
       `<div><b>$${run.earned}</b> earned</div>`;
   }
 
-  // Results screen: one line toward the next thing worth buying, which opens the shop on it.
-  next(goal) {
-    const el = this.el.rNext, money = this.save.money;
-    el.classList.toggle('hidden', !goal);
-    if (!goal) return;
-    el.classList.toggle('can', goal.can);
-    el.style.setProperty('--p', `${Math.min(100, (100 * money) / goal.cost).toFixed(1)}%`);
-    el.innerHTML = goal.can ? `<b>${goal.name}</b> · ready to buy` : `Next: <b>${goal.name}</b> · $${money} / $${goal.cost}`;
-    el.dataset.key = goal.key;
-  }
-
   menu() {
     const save = this.save;
-    this.el.mMoney.textContent = `$${save.money}`;
     $('classes').innerHTML = CLASSES.map((c) => `<button class="cls${c.id === save.cls ? ' on' : ''}" data-cls="${c.id}" style="--c:${c.color}">` +
       (UI_ART['cls_' + c.id] ? `<img src="${UI_ART['cls_' + c.id]}" alt="">` : `<b class="ph">${c.name[0]}</b>`) +
       `<span class="cn">${c.name}</span><span class="cr">${c.role}</span><span class="cu">Ult: ${c.ult.name}</span></button>`).join('');
@@ -7307,7 +7257,7 @@ const vm = new Viewmodel(kit.guns);
 const gfx = new GunFX(scene, vm.scene, sfx);
 gfx.groundAt = fx.groundAt; gfx.eye = view.eye; fx.gore = gfx; arsenal.gfx = gfx;
 const biter = new BiterDirector(scene, rats, sfx, gfx, kit.rat, spawnFar);
-const onyou = new OnYou(vm.root, kit.rat, $('dmg'), $('claw'), $('btnJump'));
+const onyou = new OnYou(vm.root, kit.rat, $('dmg'), $('claw'), $('btnJump'), $('gnaw'));
 const cp = new ClassPlay({ scene, rats, fx, sfx, arsenal, vm, view, night, gfx, touch });
 // How hard each gun jolts the view: up, sideways, FOV punch.
 const PUNCH = { nail: [0.5, 0.3, 0], scatter: [2.6, 1, 5], mini: [0.3, 0.5, 0] };
@@ -7322,6 +7272,8 @@ let shotsSeen = 0;
 
 // `gun` and `st` are the gun in hand and its stats, refreshed by buildHotbar whenever either can change.
 let world = null, mode = 'menu', run = null, toolIdx = 0, sprayCd = 0, gun = null, st = null;
+// When the card picker opened: the street behind it is frozen, so it stops being redrawn once it has settled.
+let cardsAt = 0;
 const tip = new THREE.Vector3();
 
 const earn = (n) => { run.earned += n; save.money += n; tally.add(n); };
@@ -7446,6 +7398,7 @@ function spawnFar(state) {
 // kind: 'survival', or 'stress' (1,000 rats that can't kill you, for measuring performance).
 function startRun(kind) {
   sfx.unlock();
+  freshKit(save, kind === 'stress'); shop.reset(); hud.chimed = null;
   if (world) world.dispose();
   const spec = kind === 'survival' ? SURVIVAL : STRESS;
   const seed = kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
@@ -7488,7 +7441,6 @@ function endRun() {
   music.advance();
   hud.results(run, streak.best, record, save.bestStreak || 0);
   $('rCards').innerHTML = heldHTML(deck);
-  renderNext();
   $('result').classList.remove('hidden');
 }
 
@@ -7501,8 +7453,6 @@ function quitToMenu() {
   hud.menu();
   $('menu').classList.remove('hidden');
 }
-
-const renderNext = () => hud.next(run.kind === 'stress' ? null : shop.nextGoal());
 
 function buildHotbar() {
   const list = tools();
@@ -7534,7 +7484,7 @@ function toggleAuto() {
   hud.toast(save.autoRounds ? 'Auto rounds ON · no breaks' : 'Auto rounds OFF · a break after each round');
 }
 
-const shop = createShop(save, persist, () => {
+const shop = createShop(save, () => {
   sfx.multi(6);
   hud.menu();
   if (!run) return;
@@ -7552,10 +7502,9 @@ function openShop() {
 }
 function closeShop() {
   shop.close();
-  if (mode === 'shop') { mode = 'play'; input.lockMouse(); } else if (mode === 'result') { renderNext(); $('result').classList.remove('hidden'); } else hud.menu();
+  if (mode === 'shop') { mode = 'play'; input.lockMouse(); }
 }
 $('sClose').addEventListener('click', closeShop);
-$('mShop').addEventListener('click', () => shop.open());
 
 function togglePause() {
   if (mode === 'play') {
@@ -7585,7 +7534,6 @@ const input = new Input({
 const hud = new Hud({
   touch, sfx, shop, reticle, tally, camera, renderer, save,
   onPickGun: pickGun, onStart: startRun,
-  onNext: (key) => { $('result').classList.add('hidden'); shop.open(null, key); },
   onPickClass: (id) => { save.cls = id; persist(); sfx.tier(1); hud.menu(); },
 });
 hud.menu();
@@ -7601,7 +7549,7 @@ surges.onCleared = () => {
 function openCards() {
   const ids = deck.offer(3);
   if (!ids.length) { run.cardsDue = 0; return; }
-  mode = 'cards'; view.aiming = false;
+  mode = 'cards'; view.aiming = false; cardsAt = performance.now();
   input.release(true); input.unlockMouse();
   cardView.open(ids, deck, run.cleared, touch);
 }
@@ -7719,7 +7667,7 @@ function deployPoison() {
   if (mode !== 'play') return;
   if (save.poison + run.samples <= 0) { hud.toast('Out of poison · buy more in the shop'); hud.nudgeShop(); sfx.dry(); return; }
   // Free samples are this run's only and go first, so they never pile up in the saved stock.
-  if (run.samples > 0) run.samples--; else { save.poison--; persist(); }
+  if (run.samples > 0) run.samples--; else save.poison--;
   const { x, y, z } = aimer.ground(POISON.range, world, player, view.eye), e = view.eye;
   poison.throw(e.x, e.y - 0.5, e.z, x, y, z);
   sfx.play('step', { vol: 0.4, rate: 1.6 });
@@ -7735,7 +7683,7 @@ function fireUlt() {
 }
 function useAltar() {
   if (mode !== 'play' || run.kind !== 'survival') return;
-  const had = cp.stage, msg = cp.sacrifice(player.pos, save.money, (n) => { save.money -= n; persist(); });
+  const had = cp.stage, msg = cp.sacrifice(player.pos, save.money, (n) => { save.money -= n; });
   if (!msg) return;
   hud.toast(msg);
   if (cp.stage > had) { toolIdx = tools().length - 1; buildHotbar(); }
@@ -7840,9 +7788,11 @@ function tick(dt, time) {
     if (mode !== 'play') view.update(player.pos, dt);
     if (mode !== 'paused') player.animate(mode === 'play' ? 0 : dt, mode === 'play');
     night.update(mode === 'play' ? dt : 0, world, player.pos, view.eye, aimer.point);
-    renderer.clear();
-    renderer.render(scene, camera);
-    if (inRun) { renderer.clearDepth(); renderer.render(vm.scene, camera); }
+    if (mode !== 'cards' || performance.now() - cardsAt < 500) {
+      renderer.clear();
+      renderer.render(scene, camera);
+      if (inRun) { renderer.clearDepth(); renderer.render(vm.scene, camera); }
+    }
     if (mode === 'play') {
       const h = hudState;
       h.run = run; h.gun = gun; h.st = st; h.king = king; h.aimOn = aimer.on; h.sprayCd = sprayCd;

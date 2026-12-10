@@ -76,10 +76,8 @@ body.touch #btnJump.shake { animation: jumpPulse 0.3s ease-in-out infinite alter
 /* Multi-kill callout: under the objective, clear of the crosshair. */
 #callout { position: absolute; top: 108px; left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity 0.25s; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: 0 3px 0 #000, 0 0 12px rgba(255, 120, 0, 0.6); }
 #callout.show { opacity: 1; }
-#callout.pop { animation: calloutPop 0.3s ease-out; }
 #callout b { font-family: var(--display); font-weight: 400; font-size: 28px; font-style: italic; color: var(--hazard); letter-spacing: 1px; }
 #callout span { font-family: var(--display); font-size: 16px; color: #7dff6a; }
-@keyframes calloutPop { 0% { transform: translateX(-50%) scale(1.5); } 100% { transform: translateX(-50%) scale(1); } }
 #bar { position: absolute; bottom: 14px; left: 0; right: 0; display: flex; justify-content: center; align-items: flex-end; gap: 14px; }
 #hotbar { display: flex; gap: 6px; pointer-events: auto; }
 .slot, #spray, #poison { position: relative; width: 70px; height: 70px; border-radius: 4px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; overflow: hidden; pointer-events: auto; }
@@ -792,42 +790,76 @@ async function loadModels() {
   return kit;
 }
 
-// ---- world.js ----
+// ---- dom.js ----
+// DOM helpers. The HUD is refreshed every frame, and a write that changes nothing still costs the browser a style
+// pass, so these remember the last value on the element and skip repeats.
+const $ = (id) => document.getElementById(id);
 
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+function setText(el, v) {
+  if (el._text !== v) { el._text = v; el.textContent = v; }
 }
 
-function paint(g, hex) {
-  const c = new THREE.Color(hex);
-  const n = g.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return g;
+function setStyle(el, prop, v) {
+  const memo = el._style || (el._style = {});
+  if (memo[prop] !== v) { memo[prop] = v; el.style[prop] = v; }
 }
 
-const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
-
-function box(x0, y0, z0, x1, y1, z1, hex) {
-  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
-  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-  return paint(g, hex);
+function setClass(el, cls, on) {
+  const memo = el._class || (el._class = {});
+  on = !!on;
+  if (memo[cls] !== on) { memo[cls] = on; el.classList.toggle(cls, on); }
 }
 
-// Street cross-section (x, studs): buildings | sidewalk | road | sidewalk | buildings.
-const BL = 12, SWL = 22, SWR = 62, BR = 72, W = 84, CURB = 0.5, EXT = 130;
-// The dead-end side street off the right side: road and sidewalk widths, and how far it runs past the main block.
-const SIDE = { len: 110, road: 22, walk: 6 };
-// The street lamp model's pole and head sit this far along its arm from the model's centre (measured).
-const LAMP = { pole: -1.43, head: 1.8, y: 14.8 };
+// ---- save.js ----
 
+// The save in localStorage: money, guns, shared upgrades, gear and records. Loading migrates older saves.
+const SAVE_KEY = 'pest-proto-v2';
+
+function loadSave() {
+  const d = { money: 0, owned: { nail: true }, nailUp: {}, up: {}, bestWave: 0, poison: POISON.start };
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (s) Object.assign(d, s);
+    else {
+      // v1 sold a rifle, scattergun and cone spray that are gone: keep progress, refund what was spent on them.
+      const o = JSON.parse(localStorage.getItem('pest-proto-v1'));
+      if (o) {
+        let refund = (o.owned?.shotgun ? 300 : 0) + (o.owned?.spray ? 600 : 0);
+        for (const [id, base] of [['rate', 120], ['pierce', 200], ['nozzle', 180]]) for (let l = 0; l < (o.up?.[id] || 0); l++) refund += Math.round(base * 1.6 ** l);
+        Object.assign(d, { money: (o.money || 0) + refund, bestWave: o.bestWave || 0, up: { health: o.up?.health || 0 } });
+      }
+    }
+  } catch {}
+  delete d.cleared; // which story jobs were beaten; the jobs are gone
+  // The Rivet Launcher was pulled from the shop: give back what it and its upgrades cost.
+  if (d.owned.rivet) {
+    let refund = 1800;
+    for (const [id, base] of [['mag', 90], ['rate', 120], ['multi', 250], ['heat', 300], ['pierce', 160]]) for (let l = 0; l < (d.gunUp?.rivet?.[id] || 0); l++) refund += Math.round(base * 2.2 * 1.6 ** l);
+    d.money += refund; delete d.owned.rivet; if (d.gunUp) delete d.gunUp.rivet;
+  }
+  // Upgrades used to be bought per gun: each now keeps the best gun's level for free, and the other copies are refunded.
+  if (d.gunUp) {
+    const mul = { nail: 1, scatter: 1.5, mini: 3 }, base = { mag: 90, rate: 120, multi: 250, heat: 300, pierce: 160 };
+    const paid = (gid, id, l) => { let c = 0; for (let k = 0; k < l; k++) c += Math.round(base[id] * (mul[gid] || 1) * 1.6 ** k); return c; };
+    for (const u of GUN_UPS) {
+      const have = Object.entries(d.gunUp).map(([gid, ups]) => [gid, ups[u.id] || 0]).sort((a, b) => b[1] - a[1]);
+      const keep = Math.min(u.max, have[0]?.[1] || 0);
+      d.nailUp[u.id] = Math.max(d.nailUp[u.id] || 0, keep);
+      have.forEach(([gid, l], k) => { d.money += paid(gid, u.id, l) - (k ? 0 : paid(gid, u.id, keep)); });
+    }
+    delete d.gunUp;
+  }
+  return d;
+}
+
+function persistSave(save) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {}
+}
+
+// ---- streettex.js ----
+
+// The street's painted textures, drawn on canvases from the world's seeded random R: asphalt, sidewalk, brick
+// facades with their night glow, the storefront atlas, and the soft lamp glow.
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
 function tex(cv, repeat = true) {
   const t = new THREE.CanvasTexture(cv);
@@ -938,6 +970,166 @@ function radialTex() {
   return tex(c, false);
 }
 
+// ---- nav.js ----
+
+// The street as a grid of CELL-stud squares: blocked (walls) and standing height (furniture), plus the flow field
+// that steers rats toward the player by walking distance.
+function buildNav(solids, W, D, curb) {
+  const gw = Math.ceil(W / CELL), gd = Math.ceil(D / CELL), N = gw * gd;
+  const hgt = new Float32Array(N), blocked = new Uint8Array(N);
+  for (const b of solids) {
+    const i0 = Math.max(0, Math.floor(b.x0 / CELL)), i1 = Math.min(gw - 1, Math.floor((b.x1 - 0.001) / CELL));
+    const j0 = Math.max(0, Math.floor(b.z0 / CELL)), j1 = Math.min(gd - 1, Math.floor((b.z1 - 0.001) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const cx0 = i * CELL, cz0 = j * CELL, k = j * gw + i;
+      const ox = Math.min(b.x1, cx0 + CELL) - Math.max(b.x0, cx0), oz = Math.min(b.z1, cz0 + CELL) - Math.max(b.z0, cz0);
+      if (ox <= 0.05 || oz <= 0.05) continue;
+      if (b.kind === 'wall') blocked[k] = 1;
+      else if (ox * oz > 0.6) hgt[k] = Math.max(hgt[k], b.y1);
+    }
+  }
+  const cellOf = (x, z) => {
+    let i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+    if (i < 0) i = 0; else if (i >= gw) i = gw - 1;
+    if (j < 0) j = 0; else if (j >= gd) j = gd - 1;
+    return j * gw + i;
+  };
+  // Open, curb-height ground at a point.
+  const open = (x, z) => { const k = cellOf(x, z); return !blocked[k] && hgt[k] <= curb + 0.1; };
+
+  // Flow field toward the player (Dijkstra); climbing onto anything above the curb costs extra, per cell.
+  const dist = new Float32Array(N).fill(1e9), dirX = new Float32Array(N), dirZ = new Float32Array(N);
+  const heapI = new Int32Array(N * 8), heapD = new Float32Array(N * 8);
+  let flowCell = -1;
+  // Neighbour steps as flat arrays (a destructuring loop here ran several times slower on the bigger map).
+  const NBX = [1, -1, 0, 0, 1, 1, -1, -1], NBZ = [0, 0, 1, -1, 1, -1, 1, -1], NBW = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
+  const enter = new Float32Array(N);
+  for (let k = 0; k < N; k++) enter[k] = hgt[k] > 1 ? 3 + hgt[k] : 0;
+  // A diagonal step may not cut the corner of a wall.
+  const diagOk = (ci, cj, dx, dz) => !blocked[cj * gw + ci + dx] && !blocked[(cj + dz) * gw + ci];
+  const seen = [];
+  let hn = 0;
+  const push = (i, d) => {
+    let k = hn++;
+    while (k > 0) { const p = (k - 1) >> 1; if (heapD[p] <= d) break; heapI[k] = heapI[p]; heapD[k] = heapD[p]; k = p; }
+    heapI[k] = i; heapD[k] = d;
+  };
+  const pop = () => {
+    const top = heapI[0];
+    const li = heapI[--hn], ld = heapD[hn];
+    let k = 0;
+    for (;;) {
+      let ch = 2 * k + 1;
+      if (ch >= hn) break;
+      if (ch + 1 < hn && heapD[ch + 1] < heapD[ch]) ch++;
+      if (heapD[ch] >= ld) break;
+      heapI[k] = heapI[ch]; heapD[k] = heapD[ch]; k = ch;
+    }
+    heapI[k] = li; heapD[k] = ld;
+    return top;
+  };
+  function updateFlow(px, pz) {
+    const start = cellOf(px, pz);
+    if (start === flowCell) return;
+    flowCell = start;
+    for (const k of seen) dist[k] = 1e9;
+    seen.length = 0;
+    hn = 0;
+    dist[start] = 0; seen.push(start);
+    push(start, 0);
+    while (hn > 0) {
+      const d0 = heapD[0];
+      const cur = pop();
+      if (d0 > dist[cur]) continue;
+      const ci = cur % gw, cj = (cur / gw) | 0;
+      for (let q = 0; q < 8; q++) {
+        const dx = NBX[q], dz = NBZ[q], ni = ci + dx, nj = cj + dz;
+        if (ni < 0 || nj < 0 || ni >= gw || nj >= gd) continue;
+        const n = nj * gw + ni;
+        if (blocked[n] || (q > 3 && !diagOk(ci, cj, dx, dz))) continue;
+        const nd = d0 + NBW[q] + enter[n];
+        if (nd < dist[n] && hn < heapI.length) { if (dist[n] >= 1e9) seen.push(n); dist[n] = nd; push(n, nd); }
+      }
+    }
+    // Only cells this search reached get a direction; the fill zeroes the rest.
+    dirX.fill(0); dirZ.fill(0);
+    for (const k of seen) {
+      const ci = k % gw, cj = (k / gw) | 0;
+      let best = dist[k], bx = 0, bz = 0;
+      for (let q = 0; q < 8; q++) {
+        const dx = NBX[q], dz = NBZ[q], ni = ci + dx, nj = cj + dz;
+        if (ni < 0 || nj < 0 || ni >= gw || nj >= gd) continue;
+        const n = nj * gw + ni;
+        if (blocked[n] || (q > 3 && !diagOk(ci, cj, dx, dz))) continue;
+        if (dist[n] < best) { best = dist[n]; bx = dx; bz = dz; }
+      }
+      const l = Math.hypot(bx, bz) || 1;
+      dirX[k] = bx / l; dirZ[k] = bz / l;
+    }
+  }
+  return { gw, gd, hgt, blocked, cellOf, open, updateFlow, dist, dirX, dirZ };
+}
+
+// Nearest hit of a ray against solid boxes and the ground; returns distance or tmax. Runs for every nail and
+// every frame's aim, so it allocates nothing.
+let slabT0 = 0, slabT1 = 0;
+function raySolids(solids, ox, oy, oz, dx, dy, dz, tmax = 500) {
+  let best = tmax;
+  if (dy < -1e-6) { const t = -oy / dy; if (t > 0 && t < best) best = t; }
+  for (let i = 0; i < solids.length; i++) {
+    const b = solids[i];
+    slabT0 = 0; slabT1 = best;
+    if (!slab(b.x0, b.x1, ox, dx) || !slab(b.y0, b.y1, oy, dy) || !slab(b.z0, b.z1, oz, dz)) continue;
+    if (slabT0 < best) best = slabT0;
+  }
+  return best;
+}
+// Narrows [slabT0, slabT1] to one axis slab; a ray parallel to the slab is in or out (avoids 0 * Infinity = NaN).
+function slab(lo, hi, o, d) {
+  if (Math.abs(d) < 1e-9) return o > lo && o < hi;
+  let a = (lo - o) / d, c = (hi - o) / d;
+  if (a > c) { const t = a; a = c; c = t; }
+  if (a > slabT0) slabT0 = a;
+  if (c < slabT1) slabT1 = c;
+  return slabT0 <= slabT1;
+}
+
+// ---- world.js ----
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function paint(g, hex) {
+  const c = new THREE.Color(hex);
+  const n = g.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+
+const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
+
+function box(x0, y0, z0, x1, y1, z1, hex) {
+  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  return paint(g, hex);
+}
+
+// Street cross-section (x, studs): buildings | sidewalk | road | sidewalk | buildings.
+const BL = 12, SWL = 22, SWR = 62, BR = 72, W = 84, CURB = 0.5, EXT = 130;
+// The dead-end side street off the right side: road and sidewalk widths, and how far it runs past the main block.
+const SIDE = { len: 110, road: 22, walk: 6 };
+// The street lamp model's pole and head sit this far along its arm from the model's centre (measured).
+const LAMP = { pole: -1.43, head: 1.8, y: 14.8 };
+
 const overlap = (a, b, m) => a.x0 < b.x1 + m && a.x1 > b.x0 - m && a.z0 < b.z1 + m && a.z1 > b.z0 - m;
 
 // Planes facing +x (left side, at x) or -x (right side), with UVs in world units / (su, sv) so one texture tiles.
@@ -972,449 +1164,32 @@ function flatPlane(x0, x1, z0, z1, y, su, sv) {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / su, uv.getY(i) * (z1 - z0) / sv);
   return g;
 }
+// A storefront's cell in the 2 x 8 shop atlas.
+const shopCell = (k) => [(k % 2) * 0.5, 1 - (Math.floor(k / 2) + 1) / 8, 0.5, 1 / 8];
 
+// One closed-off city block with a dead-end side street, built from `seed`. Every step draws from the same seeded
+// random R in a fixed order, so a seed always gives the same street.
 function buildWorld(scene, spec, seed, kit) {
-  const R = rng(seed);
-  const D = spec.length;
-  const group = new THREE.Group();
-  scene.add(group);
-  const solids = [], props = [], deco = [], dark = [];
-  const facades = STYLES.map(() => []), shops = [];
-  const solid = (b, kind) => { b.kind = kind; solids.push(b); return b; };
-  const spawn = { x: 42, z: 14 };
+  const R = rng(seed), D = spec.length;
   // Side street: sidewalks z0..r0 and r1..z1 either side of its road, from the main street out to x1.
   const zc = Math.round(D * 0.55);
   const sd = { zc, r0: zc - SIDE.road / 2, r1: zc + SIDE.road / 2, z0: zc - SIDE.road / 2 - SIDE.walk, z1: zc + SIDE.road / 2 + SIDE.walk, x1: BR + SIDE.len };
-  const WT = sd.x1 + 14;
-
-  // ---- ground ----
-  const asphalt = new THREE.Mesh(mergeGeometries([flatPlane(SWL, SWR, -EXT, D + EXT, 0, 24, 24), flatPlane(0, BL, -EXT, D + EXT, 0, 24, 24), flatPlane(SWR, sd.x1, sd.r0, sd.r1, 0, 24, 24)]),
-    new THREE.MeshLambertMaterial({ map: asphaltTex(R) }));
-  asphalt.receiveShadow = true; group.add(asphalt);
-  // The right sidewalk breaks where the side street's road meets the main road.
-  const walkGeo = [flatPlane(BL, SWL, -EXT, D + EXT, CURB, 5, 5), flatPlane(BR, sd.x1, sd.z0, sd.r0, CURB, 5, 5), flatPlane(BR, sd.x1, sd.r1, sd.z1, CURB, 5, 5)];
-  deco.push(box(SWL - 0.35, 0, -EXT, SWL, CURB + 0.02, D + EXT, 0x9a968e), box(BL, -1, -EXT, SWL, CURB - 0.01, D + EXT, 0x8a867e));
-  solid({ x0: BL, x1: SWL, y0: 0, y1: CURB, z0: -EXT, z1: D + EXT }, 'furn');
-  for (const [a, b] of [[-EXT, sd.r0], [sd.r1, D + EXT]]) {
-    walkGeo.push(flatPlane(SWR, BR, a, b, CURB, 5, 5));
-    deco.push(box(SWR, 0, a, SWR + 0.35, CURB + 0.02, b, 0x9a968e), box(SWR, -1, a, BR, CURB - 0.01, b, 0x8a867e));
-    solid({ x0: SWR, x1: BR, y0: 0, y1: CURB, z0: a, z1: b }, 'furn');
-  }
-  for (const [a, b, ca, cb] of [[sd.z0, sd.r0, sd.r0 - 0.35, sd.r0], [sd.r1, sd.z1, sd.r1, sd.r1 + 0.35]]) {
-    deco.push(box(SWR + 0.35, 0, ca, sd.x1, CURB + 0.02, cb, 0x9a968e), box(BR, -1, a, sd.x1, CURB - 0.01, b, 0x8a867e));
-    solid({ x0: BR, x1: sd.x1, y0: 0, y1: CURB, z0: a, z1: b }, 'furn');
-  }
-  const walk = new THREE.Mesh(mergeGeometries(walkGeo), new THREE.MeshLambertMaterial({ map: sidewalkTex(R) }));
-  walk.receiveShadow = true; group.add(walk);
-
-  // Road paint: double yellow centre, dashed lanes, crosswalks at both closed ends.
-  const paintGeo = [];
-  paintGeo.push(box(41.5, 0, -EXT, 41.8, 0.03, D + EXT, 0xe0b021), box(42.2, 0, -EXT, 42.5, 0.03, D + EXT, 0xe0b021));
-  for (let z = -EXT; z < D + EXT; z += 14) { paintGeo.push(box(31.85, 0, z, 32.15, 0.03, z + 6, 0xe6e6e0), box(51.85, 0, z, 52.15, 0.03, z + 6, 0xe6e6e0)); }
-  for (const zc of [6, D - 6]) for (let x = 23; x < 61; x += 3) paintGeo.push(box(x, 0, zc - 3, x + 1.6, 0.035, zc + 3, 0xeeeeea));
-  paintGeo.push(box(BR + 9, 0, zc - 0.45, sd.x1, 0.03, zc - 0.15, 0xe0b021), box(BR + 9, 0, zc + 0.15, sd.x1, 0.03, zc + 0.45, 0xe0b021));
-  for (let z = sd.r0 + 1; z < sd.r1 - 1; z += 3) paintGeo.push(box(BR + 1, 0, z, BR + 7, 0.035, z + 1.6, 0xeeeeea));
-  const paintMesh = new THREE.Mesh(mergeGeometries(paintGeo), new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2 }));
-  paintMesh.receiveShadow = true; group.add(paintMesh);
-
-  // ---- buildings ----
-  const alleys = [];
-  for (const left of [true, false]) {
-    let z = -EXT;
-    while (z < D + EXT) {
-      if (!left && z >= sd.z0 && z < sd.z1) { z = sd.z1; continue; }
-      const inPlay = z > 16 && z < D - 22 && (left || z + 8 < sd.z0 || z > sd.z1);
-      if (inPlay && R() < (spec.alleys || 0)) {
-        const aw = 6;
-        alleys.push({ left, z0: z, z1: z + aw });
-        deco.push(left ? box(-12, 0, z, 0, 24, z + aw, 0x6e4a3a) : box(W, 0, z, W + 12, 24, z + aw, 0x6e4a3a));
-        solid(left ? { x0: -12, x1: 0, y0: 0, y1: 24, z0: z, z1: z + aw } : { x0: W, x1: W + 12, y0: 0, y1: 24, z0: z, z1: z + aw }, 'wall');
-        z += aw;
-        continue;
-      }
-      const w = Math.round(16 + R() * 14), h = Math.round(3 + R() * 5) * 10 + 10;
-      const si = Math.floor(R() * STYLES.length), st = STYLES[si];
-      const z0 = z;
-      let z1 = Math.min(z + w, D + EXT + 20);
-      if (!left && z0 < sd.z0 && z1 + 8 > sd.z0) z1 = sd.z0;
-      const fx = left ? BL : BR, back = left ? -14 : W + 14;
-      const bx0 = Math.min(fx, back), bx1 = Math.max(fx, back);
-      deco.push(box(bx0, 0, z0, bx1, h, z1, st.body));
-      solid({ x0: bx0, x1: bx1, y0: 0, y1: h, z0, z1 }, 'wall');
-      const out = left ? 1 : -1, fpx = fx + out * 0.02;
-      facades[si].push(facadePlane(fpx, z0, z1, 10, h - 1.5, left, 32, 30));
-      const k = Math.floor(R() * 16);
-      shops.push(facadePlane(fpx, z0 + 0.6, z1 - 0.6, 0.5, 9.6, left, 0, 0, [(k % 2) * 0.5, 1 - (Math.floor(k / 2) + 1) / 8, 0.5, 1 / 8]));
-      const t = st.trim;
-      deco.push(box(Math.min(fx, fx + out * 1.2), h - 1.6, z0, Math.max(fx, fx + out * 1.2), h, z1, t));
-      deco.push(box(Math.min(fx, fx + out * 0.4), 9.6, z0, Math.max(fx, fx + out * 0.4), 10.4, z1, t));
-      deco.push(box(Math.min(fx, fx + out * 0.3), 0.5, z0, Math.max(fx, fx + out * 0.3), 9.6, z0 + 0.6, t), box(Math.min(fx, fx + out * 0.3), 0.5, z1 - 0.6, Math.max(fx, fx + out * 0.3), 9.6, z1, t));
-      if (R() < 0.55) {
-        const ac = [0x1f5c3a, 0x8c1d1d, 0x1d3f8c, 0x2b2b2b, 0x6b4a1d][Math.floor(R() * 5)];
-        deco.push(box(Math.min(fx, fx + out * 3.2), 8.2, z0 + 2, Math.max(fx, fx + out * 3.2), 9.2, z1 - 2, ac));
-      }
-      if (R() < 0.45 && h >= 40) {
-        const zc = (z0 + z1) / 2, ex = fx + out * 2.6;
-        for (let fl = 1; fl < (h - 10) / 10; fl++) {
-          const y = 10 + fl * 10 - 9.4;
-          deco.push(box(Math.min(fx, ex), y, zc - 4.5, Math.max(fx, ex), y + 0.25, zc + 4.5, 0x262626));
-          deco.push(box(Math.min(ex, ex - out * 0.15), y + 2.2, zc - 4.5, Math.max(ex, ex - out * 0.15), y + 2.4, zc + 4.5, 0x262626));
-          deco.push(box(Math.min(ex, ex - out * 0.15), y + 1.1, zc - 4.5, Math.max(ex, ex - out * 0.15), y + 1.25, zc + 4.5, 0x262626));
-          for (const pz of [zc - 4.5, zc + 4.5]) deco.push(box(Math.min(ex, ex - out * 0.2), y, pz - 0.1, Math.max(ex, ex - out * 0.2), y + 2.4, pz + 0.1, 0x262626));
-          const lz = fl % 2 ? zc - 3 : zc + 1.5;
-          deco.push(box(Math.min(fx + out * 0.6, fx + out * 0.9), y - 9.6, lz, Math.max(fx + out * 0.6, fx + out * 0.9), y, lz + 1.5, 0x2e2e2e));
-        }
-      }
-      z = z1;
-    }
-  }
-  // Side street: a row of buildings facing it on each side, and one closing off its far end.
-  for (const south of [true, false]) {
-    let x = BR + 0.5;
-    while (x < sd.x1) {
-      const w = Math.round(16 + R() * 14), h = Math.round(3 + R() * 5) * 10 + 10;
-      const si = Math.floor(R() * STYLES.length), st = STYLES[si];
-      const x0 = x, x1 = x + w + 8 > sd.x1 ? WT : x + w;
-      const fz = south ? sd.z0 : sd.z1, back = south ? sd.z0 - 30 : sd.z1 + 30, out = south ? 1 : -1, fpz = fz + out * 0.02;
-      deco.push(box(x0, 0, Math.min(fz, back), x1, h, Math.max(fz, back), st.body));
-      solid({ x0, x1, y0: 0, y1: h, z0: Math.min(fz, back), z1: Math.max(fz, back) }, 'wall');
-      const fx1 = Math.min(x1, sd.x1);
-      facades[si].push(facadePlaneZ(fpz, x0, fx1, 10, h - 1.5, south, 32, 30));
-      const k = Math.floor(R() * 16);
-      shops.push(facadePlaneZ(fpz, x0 + 0.6, fx1 - 0.6, 0.5, 9.6, south, 0, 0, [(k % 2) * 0.5, 1 - (Math.floor(k / 2) + 1) / 8, 0.5, 1 / 8]));
-      deco.push(box(x0, h - 1.6, Math.min(fz, fz + out * 1.2), fx1, h, Math.max(fz, fz + out * 1.2), st.trim));
-      deco.push(box(x0, 9.6, Math.min(fz, fz + out * 0.4), fx1, 10.4, Math.max(fz, fz + out * 0.4), st.trim));
-      x = x1;
-    }
-  }
-  {
-    const h = 60, si = Math.floor(R() * STYLES.length), st = STYLES[si], fpx = sd.x1 - 0.02;
-    deco.push(box(sd.x1, 0, sd.z0 - 30, WT, h, sd.z1 + 30, st.body));
-    solid({ x0: sd.x1, x1: WT, y0: 0, y1: h, z0: sd.z0 - 30, z1: sd.z1 + 30 }, 'wall');
-    facades[si].push(facadePlane(fpx, sd.z0, sd.z1, 10, h - 1.5, false, 32, 30));
-    shops.push(facadePlane(fpx, sd.z0 + 0.6, sd.z1 - 0.6, 0.5, 9.6, false, 0, 0, [0.5, 1 - 3 / 8, 0.5, 1 / 8]));
-    deco.push(box(sd.x1 - 0.4, 9.6, sd.z0, sd.x1, 10.4, sd.z1, st.trim), box(sd.x1 - 1.2, h - 1.6, sd.z0, sd.x1, h, sd.z1, st.trim));
-  }
-  for (let si = 0; si < STYLES.length; si++) {
-    if (!facades[si].length) continue;
-    const t = facadeTex(STYLES[si], R);
-    const m = new THREE.Mesh(mergeGeometries(facades[si]), new THREE.MeshLambertMaterial({ map: t.map, emissiveMap: t.glow, emissive: 0xffffff }));
-    m.receiveShadow = true; group.add(m);
-  }
-  const shopTex = shopAtlas(R);
-  const shopMesh = new THREE.Mesh(mergeGeometries(shops), new THREE.MeshLambertMaterial({ map: shopTex.map, emissiveMap: shopTex.glow, emissive: 0xffffff, emissiveIntensity: 0.8 }));
-  shopMesh.receiveShadow = true; group.add(shopMesh);
-
-  // ---- props ----
-  // Sketchfab models are drawn as one InstancedMesh per model part; `placed` collects each copy.
-  const placed = {};
-  const place = (name, x, y, z, rotY, tint) => {
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, rotY), ONE);
-    (placed[name] ||= []).push({ m, tint });
-  };
-  const freeAt = (b, m = 1.5) => !props.some((p) => overlap(b, p, m)) && b.z0 > 18 && b.z1 < D - 4;
-  const addProp = (b, h, kind = 'furn') => { b.y0 = 0; b.y1 = h; props.push(b); solid(b, kind); return b; };
-  // White-bodied models take a paint colour; the rest keep their texture.
-  const PAINT = [0x1b1d22, 0x9ea4ab, 0x6b0f12, 0x24406e, 0xe8e8e8, 0x3b4a3a, 0x8a6d3b];
-  const PARKED = ['taxi0', 'taxi0', 'taxi1', 'sedan', 'sedan', 'suv', 'suv'];
-  // One solid per run of profile slices with similar tops, so you can hop onto the hood and then the roof.
-  function carSolids(b, top, alongZ, rot) {
-    props.push(b);
-    const n = top.length, flip = alongZ ? rot !== 0 : rot < 0;
-    const h = (k) => top[flip ? n - 1 - k : k];
-    const [lo, hi] = alongZ ? [b.z0, b.z1] : [b.x0, b.x1];
-    for (let k = 0; k < n;) {
-      let e = k + 1, y = h(k);
-      while (e < n && Math.abs(h(e) - h(k)) < 0.5) y = Math.max(y, h(e++));
-      const a = lo + (hi - lo) * k / n, c = lo + (hi - lo) * e / n;
-      solid(alongZ ? { x0: b.x0, x1: b.x1, y0: 0, y1: y, z0: a, z1: c } : { x0: a, x1: c, y0: 0, y1: y, z0: b.z0, z1: b.z1 }, 'furn');
-      k = e;
-    }
-  }
-  // Puts a model on the road with its footprint as solids; alongZ cars run with the street.
-  function vehicle(name, x0, z0, alongZ, curbRight) {
-    const { size } = kit[name];
-    const len = size.z, wd = size.x;
-    if (curbRight) x0 -= alongZ ? wd : len;
-    const b = alongZ ? { x0, x1: x0 + wd, z0, z1: z0 + len } : { x0, x1: x0 + len, z0, z1: z0 + wd };
-    if (!freeAt(b)) return 0;
-    const rot = alongZ ? (R() < 0.5 ? 0 : Math.PI) : (R() < 0.5 ? 1 : -1) * Math.PI / 2;
-    carSolids(b, kit[name].profile, alongZ, rot);
-    const tint = name === 'sedan' || name === 'van' ? PAINT[Math.floor(R() * PAINT.length)] : undefined;
-    place(name, (b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2, rot, tint);
-    return len;
-  }
-  // Subway entrances first, so the curb in front of them stays clear.
-  const subways = [];
-  for (let k = 0; k < (spec.subway || 0); k++) {
-    for (let t = 0; t < 30; t++) {
-      const left = R() < 0.5, x0 = left ? 14.5 : SWR + 2.5, z0 = 30 + R() * (D - 60);
-      const b = { x0, x1: x0 + 5, z0, z1: z0 + 11 };
-      if (!freeAt(b, 1)) continue;
-      addProp(b, 3.4);
-      for (const [a0, a1] of [[x0, x0 + 0.3], [x0 + 4.7, x0 + 5]]) deco.push(box(a0, 0.5, z0, a1, 3.4, z0 + 11, 0x1e4d2b));
-      deco.push(box(x0, 0.5, z0, x0 + 5, 3.4, z0 + 0.3, 0x1e4d2b), box(x0 + 0.3, 0.45, z0 + 0.3, x0 + 4.7, 0.52, z0 + 11, 0x060606));
-      for (const gx of [x0 + 0.15, x0 + 4.85]) { const g = new THREE.SphereGeometry(0.45, 10, 8); g.translate(gx, 4.0, z0 + 10.7); paint(g, 0x7ee08a); dark.push(g.toNonIndexed()); }
-      subways.push({ x: x0 + 2.5, z: z0 + 11.8, y: CURB });
-      // No parking at the entrance: keeps the stairs visible and shootable from the road.
-      props.push({ x0: left ? SWL : SWR - 8, x1: left ? SWL + 8 : SWR, z0: z0 - 4, z1: z0 + 20, y0: 0, y1: 0 });
-      break;
-    }
-  }
-
-  // Parked cars along both curbs, none across the side street's mouth; a few abandoned across the road.
-  props.push({ x0: SWR - 9, x1: BR + 3, z0: sd.r0 - 2, z1: sd.r1 + 2, y0: 0, y1: 0 });
-  for (const [x0, right] of [[SWL + 1.2, false], [SWR - 1.2, true]]) {
-    let z = 20;
-    while (z < D - 20) {
-      if (R() < 0.78) z += vehicle(R() < 0.12 ? 'van' : PARKED[Math.floor(R() * PARKED.length)], x0, z, true, right);
-      z += 3 + R() * 9;
-    }
-  }
-  for (let k = 0; k < Math.floor(D / 70); k++) vehicle(R() < 0.6 ? 'taxi2' : 'suv', 30 + R() * 10, 30 + R() * (D - 60), R() < 0.5, false);
-  for (const south of [true, false]) {
-    let x = BR + 6;
-    while (x < sd.x1 - 18) {
-      const name = PARKED[Math.floor(R() * PARKED.length)];
-      if (R() < 0.7) x += vehicle(name, x, south ? sd.r0 + 1.2 : sd.r1 - 1.2 - kit[name].size.x, false, false);
-      x += 3 + R() * 9;
-    }
-  }
-
-  function bags(x0, z0, len) {
-    const b = { x0, x1: x0 + 3.2, z0, z1: z0 + len };
-    if (!freeAt(b, 0.8)) return;
-    addProp(b, 1.7);
-    const n = Math.round(len * 1.6);
-    for (let i = 0; i < n; i++) {
-      const g = new THREE.IcosahedronGeometry(1, 0);
-      const s = 0.8 + R() * 0.5;
-      g.scale(s, s * (0.65 + R() * 0.2), s);
-      g.rotateY(R() * 3);
-      g.translate(x0 + 0.9 + R() * 1.4, 0.5 + s * 0.45 + (R() < 0.3 ? 0.6 : 0), z0 + 0.8 + R() * (len - 1.6));
-      paint(g, [0x141414, 0x1b1b1f, 0x22301f, 0x1d2433, 0xdadada][R() < 0.12 ? 4 : Math.floor(R() * 4)]);
-      dark.push(g);
-    }
-  }
-  const pile = Math.round(D / 30 * (0.5 + spec.trash * 2));
-  for (let k = 0; k < pile; k++) {
-    const left = R() < 0.5, len = 3 + R() * 5 * (0.5 + spec.trash);
-    bags(left ? SWL - 3.6 : SWR + 0.4, 20 + R() * (D - 40), len);
-  }
-  // Street lamps on 0.6-stud poles; `lamps` keeps where each one's light hangs, for the night lighting.
-  const lamps = [];
-  const lamp = (x0, z0, rot) => {
-    const b = { x0, x1: x0 + 0.6, z0, z1: z0 + 0.6 };
-    if (!freeAt(b, 0.3)) return;
-    addProp(b, 16);
-    const ax = Math.cos(rot), az = -Math.sin(rot), px = x0 + 0.3, pz = z0 + 0.3;
-    place('lamp', px - ax * LAMP.pole, CURB, pz - az * LAMP.pole, rot, 0x6f8a76);
-    lamps.push({ x: px + ax * (LAMP.head - LAMP.pole), y: CURB + LAMP.y, z: pz + az * (LAMP.head - LAMP.pole) });
-  };
-  for (let z = 26; z < D - 10; z += 32) { lamp(SWL - 1.3, z, 0); lamp(SWR + 0.7, z, Math.PI); }
-  for (let x = BR + 14; x < sd.x1 - 6; x += 30) { lamp(x, sd.r0 - 1.3, -Math.PI / 2); lamp(x + 15, sd.r1 + 0.7, Math.PI / 2); }
-  for (let k = 0; k < D / 45; k++) {
-    const left = R() < 0.5, x = left ? SWL - 1.6 : SWR + 0.6, z = 22 + R() * (D - 44);
-    const b = { x0: x, x1: x + 1, z0: z, z1: z + 1 };
-    if (!freeAt(b, 0.5)) continue;
-    addProp(b, 2.9);
-    deco.push(box(x + 0.1, 0.5, z + 0.1, x + 0.9, 2.5, z + 0.9, 0xb3261e), box(x - 0.1, 1.7, z + 0.3, x + 1.1, 2.0, z + 0.7, 0xb3261e), box(x + 0.25, 2.5, z + 0.25, x + 0.75, 2.9, z + 0.75, 0xd0d0d0));
-  }
-  for (const a of alleys) {
-    const x0 = a.left ? 0.3 : W - 3.9;
-    const b = { x0, x1: x0 + 3.6, z0: a.z0 + 0.4, z1: a.z1 - 0.4 };
-    if (props.some((p) => overlap(b, p, 0.5))) continue;
-    const { size } = kit.dumpster;
-    b.x1 = b.x0 + size.x; b.z1 = b.z0 + size.z;
-    addProp(b, size.y);
-    place('dumpster', (b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2, a.left ? Math.PI : 0);
-  }
-  // ---- closed ends: jersey barriers + sawhorses + a cruiser; invisible walls stop everything ----
-  for (const [zb, dir] of [[0, 1], [D, -1]]) {
-    solid({ x0: -20, x1: W + 20, y0: 0, y1: 40, z0: dir > 0 ? zb - 2 : zb, z1: dir > 0 ? zb : zb + 2 }, 'wall');
-    const za = dir > 0 ? zb + 0.3 : zb - 2.6;
-    for (let x = BL; x < BR; x += 10.4) {
-      const top = x > SWL - 1 && x < SWR ? 0 : CURB;
-      if ((x > 30 && x < 34) || (x > 50 && x < 54)) {
-        for (const [a, c] of [[x + 1, x + 1.4], [x + 8.6, x + 9]]) deco.push(box(a, top, za + 0.6, c, top + 3, za + 1.6, 0x444444));
-        for (let s = 0; s < 8; s++) deco.push(box(x + 0.5 + s * 1.15, top + 2.2, za + 0.9, x + 1.65 + s * 1.15, top + 3.1, za + 1.3, s % 2 ? 0xf5f5f5 : 0xe85d10));
-      } else {
-        for (const bx of [x + 2.8, x + 7.6]) place('barricade', bx, top, za + 1.15, Math.PI / 2);
-      }
-      solid({ x0: x + 0.2, x1: x + 10.2, y0: 0, y1: top + kit.barricade.size.y, z0: za, z1: za + 2.3 }, 'furn');
-    }
-    place('police', 39, 0, dir > 0 ? zb - 9 : zb + 9, dir > 0 ? 0.35 : Math.PI - 0.35);
-  }
-
-  for (const [name, list] of Object.entries(placed)) for (const part of kit[name].parts) {
-    const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
-    list.forEach((p, i) => { im.setMatrixAt(i, p.m); if (list.some((q) => q.tint !== undefined)) im.setColorAt(i, new THREE.Color(p.tint ?? 0xffffff)); });
-    im.castShadow = true; im.receiveShadow = true;
-    group.add(im);
-  }
-
-  // Lamp light at a distance: a soft pool on the road under each head and a glow on the bulb (the few nearest
-  // lamps also get a real light, in main.js).
-  const glowTex = radialTex();
-  const pools = new THREE.Mesh(mergeGeometries(lamps.map((l) => flatPlane(l.x - 9, l.x + 9, l.z - 9, l.z + 9, 0.04, 18, 18))),
-    new THREE.MeshBasicMaterial({ map: glowTex, color: 0xb86a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  pools.renderOrder = 1; group.add(pools);
-  const bulbs = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => [l.x, l.y - 0.4, l.z]), 3)),
-    new THREE.PointsMaterial({ map: glowTex, color: 0xffc070, size: 5, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  group.add(bulbs);
-
-  const decoMesh = new THREE.Mesh(mergeGeometries(deco.map((g) => g.index ? g.toNonIndexed() : g).concat(dark)), new THREE.MeshLambertMaterial({ vertexColors: true }));
-  decoMesh.castShadow = true; decoMesh.receiveShadow = true;
-  group.add(decoMesh);
-
-  // ---- navigation grid ----
-  const gw = Math.ceil(WT / CELL), gd = Math.ceil(D / CELL), N = gw * gd;
-  const hgt = new Float32Array(N), blocked = new Uint8Array(N);
-  for (const b of solids) {
-    const i0 = Math.max(0, Math.floor(b.x0 / CELL)), i1 = Math.min(gw - 1, Math.floor((b.x1 - 0.001) / CELL));
-    const j0 = Math.max(0, Math.floor(b.z0 / CELL)), j1 = Math.min(gd - 1, Math.floor((b.z1 - 0.001) / CELL));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const cx0 = i * CELL, cz0 = j * CELL, k = j * gw + i;
-      const ox = Math.min(b.x1, cx0 + CELL) - Math.max(b.x0, cx0), oz = Math.min(b.z1, cz0 + CELL) - Math.max(b.z0, cz0);
-      if (ox <= 0.05 || oz <= 0.05) continue;
-      if (b.kind === 'wall') blocked[k] = 1;
-      else if (ox * oz > 0.6) hgt[k] = Math.max(hgt[k], b.y1);
-    }
-  }
-  const cellOf = (x, z) => {
-    let i = Math.floor(x / CELL), j = Math.floor(z / CELL);
-    if (i < 0) i = 0; else if (i >= gw) i = gw - 1;
-    if (j < 0) j = 0; else if (j >= gd) j = gd - 1;
-    return j * gw + i;
-  };
-  const flatAround = (x, z) => {
-    for (const [dx, dz] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) { const k = cellOf(x + dx, z + dz); if (blocked[k] || hgt[k] > CURB + 0.1) return false; }
-    return true;
-  };
-
-  // ---- nests: manholes in the road, storm drains at the curb, alley corners, subway stairs ----
-  const nests = [];
-  const holeMat = new THREE.MeshBasicMaterial({ color: 0x050403 });
-  const coverMat = new THREE.MeshLambertMaterial({ color: 0x3b3a37 });
-  const dirtMat = new THREE.MeshLambertMaterial({ color: 0x4a3c2c });
-  const candidates = [];
-  for (const s of subways) candidates.push({ ...s, r: 1.6, kind: 'subway' });
-  for (let t = 0; t < 600 && candidates.length < 60; t++) {
-    const pick = R(), inSide = R() < 0.3, south = R() < 0.5, sx = BR + 8 + R() * (SIDE.len - 16);
-    if (pick < 0.45) candidates.push(inSide ? { x: sx, z: sd.r0 + 4 + R() * (SIDE.road - 8), y: 0, r: 1.3, kind: 'manhole' } : { x: 27 + R() * 30, z: 20 + R() * (D - 30), y: 0, r: 1.3, kind: 'manhole' });
-    else if (pick < 0.75) candidates.push(inSide ? { x: sx, z: south ? sd.r0 + 1.3 : sd.r1 - 1.3, y: 0, r: 1.0, kind: 'drain', face: south ? Math.PI / 2 : -Math.PI / 2 } : { x: R() < 0.5 ? SWL + 1.3 : SWR - 1.3, z: 20 + R() * (D - 30), y: 0, r: 1.0, kind: 'drain' });
-    else if (alleys.length) { const a = alleys[Math.floor(R() * alleys.length)]; candidates.push({ x: a.left ? 8 : W - 8, z: (a.z0 + a.z1) / 2, y: 0, r: 1.2, kind: 'alley' }); }
-  }
-  // The rat pile sits 4 studs out along this angle, so it must land on open ground; off-road nests face the street.
-  const open = (x, z) => { const k = cellOf(x, z); return !blocked[k] && hgt[k] <= CURB + 0.1; };
-  const facing = (c) => {
-    const base = c.face ?? (c.kind === 'manhole' ? null : c.kind === 'subway' ? Math.PI / 2 : c.x < W / 2 ? 0 : Math.PI);
-    for (let t = 0; t < 16; t++) {
-      const a = base === null ? R() * 6.28 : base + (R() - 0.5) * 1.4;
-      if ([4, 8, 14].every((d) => open(c.x + Math.cos(a) * d, c.z + Math.sin(a) * d))) return a;
-    }
-    return base === null ? 0 : base;
-  };
-  for (const c of candidates) {
-    if (nests.length >= spec.nests) break;
-    if (c.z < 10 || c.z > D - 8 || Math.hypot(spawn.x - c.x, spawn.z - c.z) < 34) continue;
-    if (nests.some((n) => Math.hypot(n.x - c.x, n.z - c.z) < 14)) continue;
-    if (c.kind !== 'subway' && (!flatAround(c.x, c.z) || props.some((p) => overlap({ x0: c.x - 1.5, x1: c.x + 1.5, z0: c.z - 1.5, z1: c.z + 1.5 }, p, 0.5)))) continue;
-    const ng = new THREE.Group();
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(c.r, 20), holeMat);
-    hole.rotation.x = -Math.PI / 2; hole.position.set(c.x, c.y + 0.04, c.z);
-    ng.add(hole);
-    if (c.kind === 'manhole') {
-      const cov = new THREE.Mesh(new THREE.CylinderGeometry(c.r, c.r, 0.2, 20), coverMat);
-      cov.position.set(c.x + 2.2, 0.35, c.z + 0.6); cov.rotation.set(0.25, 0, 0.3); cov.castShadow = true;
-      ng.add(cov);
-    }
-    for (let q = 0; q < 6; q++) {
-      const s = 0.3 + R() * 0.45;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.5, s), dirtMat);
-      const a = R() * 6.28;
-      m.position.set(c.x + Math.cos(a) * (c.r + 0.3), c.y + s * 0.25, c.z + Math.sin(a) * (c.r + 0.3));
-      m.rotation.y = R() * 3;
-      ng.add(m);
-    }
-    group.add(ng);
-    const a = facing(c);
-    nests.push({
-      x: c.x, z: c.z, y: c.y, kind: c.kind, nx: Math.cos(a), nz: Math.sin(a),
-      ax: c.x + Math.cos(a) * 4, az: c.z + Math.sin(a) * 4, group: ng,
-    });
-  }
-
-  // ---- flow field toward the player (Dijkstra), climbing anything above the curb costs extra ----
-  const dist = new Float32Array(N).fill(1e9), dirX = new Float32Array(N), dirZ = new Float32Array(N);
-  const heapI = new Int32Array(N * 8), heapD = new Float32Array(N * 8);
-  let flowCell = -1;
-  // Neighbour steps as flat arrays (a destructuring loop here ran several times slower on the bigger map).
-  const NBX = [1, -1, 0, 0, 1, 1, -1, -1], NBZ = [0, 0, 1, -1, 1, -1, 1, -1], NBW = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
-  // Climbing onto anything above the curb costs extra, per cell.
-  const enter = new Float32Array(N);
-  for (let k = 0; k < N; k++) enter[k] = hgt[k] > 1 ? 3 + hgt[k] : 0;
-  // A diagonal step may not cut the corner of a wall.
-  const diagOk = (ci, cj, dx, dz) => !blocked[cj * gw + ci + dx] && !blocked[(cj + dz) * gw + ci];
-  const seen = [];
-  function updateFlow(px, pz) {
-    const start = cellOf(px, pz);
-    if (start === flowCell) return;
-    flowCell = start;
-    for (const k of seen) dist[k] = 1e9;
-    seen.length = 0;
-    let hn = 0;
-    const push = (i, d) => {
-      let k = hn++;
-      while (k > 0) { const p = (k - 1) >> 1; if (heapD[p] <= d) break; heapI[k] = heapI[p]; heapD[k] = heapD[p]; k = p; }
-      heapI[k] = i; heapD[k] = d;
-    };
-    const pop = () => {
-      const top = heapI[0];
-      const li = heapI[--hn], ld = heapD[hn];
-      let k = 0;
-      for (;;) {
-        let ch = 2 * k + 1;
-        if (ch >= hn) break;
-        if (ch + 1 < hn && heapD[ch + 1] < heapD[ch]) ch++;
-        if (heapD[ch] >= ld) break;
-        heapI[k] = heapI[ch]; heapD[k] = heapD[ch]; k = ch;
-      }
-      heapI[k] = li; heapD[k] = ld;
-      return top;
-    };
-    dist[start] = 0; seen.push(start);
-    push(start, 0);
-    while (hn > 0) {
-      const d0 = heapD[0];
-      const cur = pop();
-      if (d0 > dist[cur]) continue;
-      const ci = cur % gw, cj = (cur / gw) | 0;
-      for (let q = 0; q < 8; q++) {
-        const dx = NBX[q], dz = NBZ[q], ni = ci + dx, nj = cj + dz;
-        if (ni < 0 || nj < 0 || ni >= gw || nj >= gd) continue;
-        const n = nj * gw + ni;
-        if (blocked[n] || (q > 3 && !diagOk(ci, cj, dx, dz))) continue;
-        const nd = d0 + NBW[q] + enter[n];
-        if (nd < dist[n] && hn < heapI.length) { if (dist[n] >= 1e9) seen.push(n); dist[n] = nd; push(n, nd); }
-      }
-    }
-    // Only cells this search reached get a direction; the fill zeroes the rest.
-    dirX.fill(0); dirZ.fill(0);
-    for (const k of seen) {
-      const ci = k % gw, cj = (k / gw) | 0;
-      let best = dist[k], bx = 0, bz = 0;
-      for (let q = 0; q < 8; q++) {
-        const dx = NBX[q], dz = NBZ[q], ni = ci + dx, nj = cj + dz;
-        if (ni < 0 || nj < 0 || ni >= gw || nj >= gd) continue;
-        const n = nj * gw + ni;
-        if (blocked[n] || (q > 3 && !diagOk(ci, cj, dx, dz))) continue;
-        if (dist[n] < best) { best = dist[n]; bx = dx; bz = dz; }
-      }
-      const l = Math.hypot(bx, bz) || 1;
-      dirX[k] = bx / l; dirZ[k] = bz / l;
-    }
-  }
+  const group = new THREE.Group();
+  scene.add(group);
+  // Build state shared by the steps: deco/dark (and the nests' holes/rubble) are vertex-coloured shapes merged into
+  // one mesh each at the end, props are footprints that keep later props apart, placed collects models for instancing.
+  const c = { R, D, spec, kit, sd, WT: sd.x1 + 14, group, spawn: { x: 42, z: 14 }, solids: [], props: [], deco: [], dark: [], holes: [], rubble: [], placed: {} };
+  ground(c);
+  const alleys = buildings(c);
+  const subways = subwayEntrances(c);
+  parkedCars(c);
+  const lamps = streetFurniture(c, alleys);
+  const nav = buildNav(c.solids, c.WT, D, CURB);
+  const nests = placeNests(c, nav, subways, alleys);
+  finishMeshes(c, lamps);
+  // Nothing in the street moves: its matrices are computed once, and the renderer skips it every frame after.
+  group.updateMatrixWorld(true);
+  group.matrixWorldAutoUpdate = false;
 
   // Where a rat wave masses: `away` studs back along whichever street you're in, on the horde's side.
   function gatherPoint(px, pz, cx, cz, away) {
@@ -1427,7 +1202,6 @@ function buildWorld(scene, spec, seed, kit) {
     if (pz + dir * away > D - 10 || pz + dir * away < 10) dir = -dir;
     return [Math.max(W / 2 - 14, Math.min(W / 2 + 14, cx)), Math.max(10, Math.min(D - 10, pz + dir * away))];
   }
-
   function dispose() {
     scene.remove(group);
     group.traverse((o) => {
@@ -1436,29 +1210,363 @@ function buildWorld(scene, spec, seed, kit) {
       if (o.material && !o.material.userData.shared) { o.material.map?.dispose(); o.material.emissiveMap?.dispose(); o.material.dispose(); }
     });
   }
-
-  return { spec, W: WT, D, group, solids, nests, lamps, spawn, gw, gd, hgt, blocked, cellOf, updateFlow, gatherPoint, dist, dirX, dirZ, dispose, rand: R };
+  const { gw, gd, hgt, blocked, cellOf, updateFlow, dist, dirX, dirZ } = nav;
+  return { spec, W: c.WT, D, group, solids: c.solids, nests, lamps, spawn: c.spawn, gw, gd, hgt, blocked, cellOf, updateFlow, gatherPoint, dist, dirX, dirZ, dispose, rand: R };
 }
 
-// Nearest hit of a ray against solid boxes and the ground; returns distance or tmax.
-function raySolids(solids, ox, oy, oz, dx, dy, dz, tmax = 500) {
-  let best = tmax;
-  if (dy < -1e-6) { const t = -oy / dy; if (t > 0 && t < best) best = t; }
-  for (const b of solids) {
-    const s = { t0: 0, t1: best };
-    if (!slab(s, b.x0, b.x1, ox, dx) || !slab(s, b.y0, b.y1, oy, dy) || !slab(s, b.z0, b.z1, oz, dz)) continue;
-    if (s.t0 < best) best = s.t0;
+const solid = (c, b, kind) => { b.kind = kind; c.solids.push(b); return b; };
+// A prop's footprint is clear of other props (by margin m) and inside the playable stretch.
+const freeAt = (c, b, m = 1.5) => !c.props.some((p) => overlap(b, p, m)) && b.z0 > 18 && b.z1 < c.D - 4;
+const addProp = (c, b, h, kind = 'furn') => { b.y0 = 0; b.y1 = h; c.props.push(b); solid(c, b, kind); return b; };
+// Sketchfab models are drawn as one InstancedMesh per model part; this collects each copy.
+function place(c, name, x, y, z, rotY, tint) {
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, rotY), ONE);
+  (c.placed[name] ||= []).push({ m, tint });
+}
+
+// Asphalt, sidewalks with their curbs, and road paint.
+function ground(c) {
+  const { R, D, sd, group, deco } = c;
+  const asphalt = new THREE.Mesh(mergeGeometries([flatPlane(SWL, SWR, -EXT, D + EXT, 0, 24, 24), flatPlane(0, BL, -EXT, D + EXT, 0, 24, 24), flatPlane(SWR, sd.x1, sd.r0, sd.r1, 0, 24, 24)]),
+    new THREE.MeshLambertMaterial({ map: asphaltTex(R) }));
+  asphalt.receiveShadow = true; group.add(asphalt);
+  // The right sidewalk breaks where the side street's road meets the main road.
+  const walkGeo = [flatPlane(BL, SWL, -EXT, D + EXT, CURB, 5, 5), flatPlane(BR, sd.x1, sd.z0, sd.r0, CURB, 5, 5), flatPlane(BR, sd.x1, sd.r1, sd.z1, CURB, 5, 5)];
+  deco.push(box(SWL - 0.35, 0, -EXT, SWL, CURB + 0.02, D + EXT, 0x9a968e), box(BL, -1, -EXT, SWL, CURB - 0.01, D + EXT, 0x8a867e));
+  solid(c, { x0: BL, x1: SWL, y0: 0, y1: CURB, z0: -EXT, z1: D + EXT }, 'furn');
+  for (const [a, b] of [[-EXT, sd.r0], [sd.r1, D + EXT]]) {
+    walkGeo.push(flatPlane(SWR, BR, a, b, CURB, 5, 5));
+    deco.push(box(SWR, 0, a, SWR + 0.35, CURB + 0.02, b, 0x9a968e), box(SWR, -1, a, BR, CURB - 0.01, b, 0x8a867e));
+    solid(c, { x0: SWR, x1: BR, y0: 0, y1: CURB, z0: a, z1: b }, 'furn');
   }
-  return best;
+  for (const [a, b, ca, cb] of [[sd.z0, sd.r0, sd.r0 - 0.35, sd.r0], [sd.r1, sd.z1, sd.r1, sd.r1 + 0.35]]) {
+    deco.push(box(SWR + 0.35, 0, ca, sd.x1, CURB + 0.02, cb, 0x9a968e), box(BR, -1, a, sd.x1, CURB - 0.01, b, 0x8a867e));
+    solid(c, { x0: BR, x1: sd.x1, y0: 0, y1: CURB, z0: a, z1: b }, 'furn');
+  }
+  const walk = new THREE.Mesh(mergeGeometries(walkGeo), new THREE.MeshLambertMaterial({ map: sidewalkTex(R) }));
+  walk.receiveShadow = true; group.add(walk);
+
+  // Road paint: double yellow centre, dashed lanes, crosswalks at both closed ends.
+  const paintGeo = [];
+  paintGeo.push(box(41.5, 0, -EXT, 41.8, 0.03, D + EXT, 0xe0b021), box(42.2, 0, -EXT, 42.5, 0.03, D + EXT, 0xe0b021));
+  for (let z = -EXT; z < D + EXT; z += 14) { paintGeo.push(box(31.85, 0, z, 32.15, 0.03, z + 6, 0xe6e6e0), box(51.85, 0, z, 52.15, 0.03, z + 6, 0xe6e6e0)); }
+  for (const z of [6, D - 6]) for (let x = 23; x < 61; x += 3) paintGeo.push(box(x, 0, z - 3, x + 1.6, 0.035, z + 3, 0xeeeeea));
+  paintGeo.push(box(BR + 9, 0, sd.zc - 0.45, sd.x1, 0.03, sd.zc - 0.15, 0xe0b021), box(BR + 9, 0, sd.zc + 0.15, sd.x1, 0.03, sd.zc + 0.45, 0xe0b021));
+  for (let z = sd.r0 + 1; z < sd.r1 - 1; z += 3) paintGeo.push(box(BR + 1, 0, z, BR + 7, 0.035, z + 1.6, 0xeeeeea));
+  const paintMesh = new THREE.Mesh(mergeGeometries(paintGeo), new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2 }));
+  paintMesh.receiveShadow = true; group.add(paintMesh);
 }
-// Narrows [t0,t1] to one axis slab; a ray parallel to the slab is in or out (avoids 0 * Infinity = NaN).
-function slab(s, lo, hi, o, d) {
-  if (Math.abs(d) < 1e-9) return o > lo && o < hi;
-  let a = (lo - o) / d, c = (hi - o) / d;
-  if (a > c) { const t = a; a = c; c = t; }
-  if (a > s.t0) s.t0 = a;
-  if (c < s.t1) s.t1 = c;
-  return s.t0 <= s.t1;
+
+// Brick buildings down both sides of the main street (with alleys between some), along the side street and across
+// its end; facades and storefronts are merged per texture. Returns the alleys.
+function buildings(c) {
+  const { R, D, spec, sd, WT, group, deco } = c;
+  const facades = STYLES.map(() => []), shops = [], alleys = [];
+  for (const left of [true, false]) {
+    let z = -EXT;
+    while (z < D + EXT) {
+      if (!left && z >= sd.z0 && z < sd.z1) { z = sd.z1; continue; }
+      const inPlay = z > 16 && z < D - 22 && (left || z + 8 < sd.z0 || z > sd.z1);
+      if (inPlay && R() < (spec.alleys || 0)) {
+        const aw = 6;
+        alleys.push({ left, z0: z, z1: z + aw });
+        deco.push(left ? box(-12, 0, z, 0, 24, z + aw, 0x6e4a3a) : box(W, 0, z, W + 12, 24, z + aw, 0x6e4a3a));
+        solid(c, left ? { x0: -12, x1: 0, y0: 0, y1: 24, z0: z, z1: z + aw } : { x0: W, x1: W + 12, y0: 0, y1: 24, z0: z, z1: z + aw }, 'wall');
+        z += aw;
+        continue;
+      }
+      const w = Math.round(16 + R() * 14), h = Math.round(3 + R() * 5) * 10 + 10;
+      const si = Math.floor(R() * STYLES.length), st = STYLES[si];
+      const z0 = z;
+      let z1 = Math.min(z + w, D + EXT + 20);
+      if (!left && z0 < sd.z0 && z1 + 8 > sd.z0) z1 = sd.z0;
+      const fx = left ? BL : BR, back = left ? -14 : W + 14;
+      const bx0 = Math.min(fx, back), bx1 = Math.max(fx, back);
+      deco.push(box(bx0, 0, z0, bx1, h, z1, st.body));
+      solid(c, { x0: bx0, x1: bx1, y0: 0, y1: h, z0, z1 }, 'wall');
+      const out = left ? 1 : -1, fpx = fx + out * 0.02;
+      facades[si].push(facadePlane(fpx, z0, z1, 10, h - 1.5, left, 32, 30));
+      shops.push(facadePlane(fpx, z0 + 0.6, z1 - 0.6, 0.5, 9.6, left, 0, 0, shopCell(Math.floor(R() * 16))));
+      const t = st.trim;
+      deco.push(box(Math.min(fx, fx + out * 1.2), h - 1.6, z0, Math.max(fx, fx + out * 1.2), h, z1, t));
+      deco.push(box(Math.min(fx, fx + out * 0.4), 9.6, z0, Math.max(fx, fx + out * 0.4), 10.4, z1, t));
+      deco.push(box(Math.min(fx, fx + out * 0.3), 0.5, z0, Math.max(fx, fx + out * 0.3), 9.6, z0 + 0.6, t), box(Math.min(fx, fx + out * 0.3), 0.5, z1 - 0.6, Math.max(fx, fx + out * 0.3), 9.6, z1, t));
+      if (R() < 0.55) {
+        const ac = [0x1f5c3a, 0x8c1d1d, 0x1d3f8c, 0x2b2b2b, 0x6b4a1d][Math.floor(R() * 5)];
+        deco.push(box(Math.min(fx, fx + out * 3.2), 8.2, z0 + 2, Math.max(fx, fx + out * 3.2), 9.2, z1 - 2, ac));
+      }
+      if (R() < 0.45 && h >= 40) fireEscape(deco, fx, out, (z0 + z1) / 2, h);
+      z = z1;
+    }
+  }
+  // Side street: a row of buildings facing it on each side, and one closing off its far end.
+  for (const south of [true, false]) {
+    let x = BR + 0.5;
+    while (x < sd.x1) {
+      const w = Math.round(16 + R() * 14), h = Math.round(3 + R() * 5) * 10 + 10;
+      const si = Math.floor(R() * STYLES.length), st = STYLES[si];
+      const x0 = x, x1 = x + w + 8 > sd.x1 ? WT : x + w;
+      const fz = south ? sd.z0 : sd.z1, back = south ? sd.z0 - 30 : sd.z1 + 30, out = south ? 1 : -1, fpz = fz + out * 0.02;
+      deco.push(box(x0, 0, Math.min(fz, back), x1, h, Math.max(fz, back), st.body));
+      solid(c, { x0, x1, y0: 0, y1: h, z0: Math.min(fz, back), z1: Math.max(fz, back) }, 'wall');
+      const fx1 = Math.min(x1, sd.x1);
+      facades[si].push(facadePlaneZ(fpz, x0, fx1, 10, h - 1.5, south, 32, 30));
+      shops.push(facadePlaneZ(fpz, x0 + 0.6, fx1 - 0.6, 0.5, 9.6, south, 0, 0, shopCell(Math.floor(R() * 16))));
+      deco.push(box(x0, h - 1.6, Math.min(fz, fz + out * 1.2), fx1, h, Math.max(fz, fz + out * 1.2), st.trim));
+      deco.push(box(x0, 9.6, Math.min(fz, fz + out * 0.4), fx1, 10.4, Math.max(fz, fz + out * 0.4), st.trim));
+      x = x1;
+    }
+  }
+  {
+    const h = 60, si = Math.floor(R() * STYLES.length), st = STYLES[si], fpx = sd.x1 - 0.02;
+    deco.push(box(sd.x1, 0, sd.z0 - 30, WT, h, sd.z1 + 30, st.body));
+    solid(c, { x0: sd.x1, x1: WT, y0: 0, y1: h, z0: sd.z0 - 30, z1: sd.z1 + 30 }, 'wall');
+    facades[si].push(facadePlane(fpx, sd.z0, sd.z1, 10, h - 1.5, false, 32, 30));
+    shops.push(facadePlane(fpx, sd.z0 + 0.6, sd.z1 - 0.6, 0.5, 9.6, false, 0, 0, shopCell(5)));
+    deco.push(box(sd.x1 - 0.4, 9.6, sd.z0, sd.x1, 10.4, sd.z1, st.trim), box(sd.x1 - 1.2, h - 1.6, sd.z0, sd.x1, h, sd.z1, st.trim));
+  }
+  for (let si = 0; si < STYLES.length; si++) {
+    if (!facades[si].length) continue;
+    const t = facadeTex(STYLES[si], R);
+    const m = new THREE.Mesh(mergeGeometries(facades[si]), new THREE.MeshLambertMaterial({ map: t.map, emissiveMap: t.glow, emissive: 0xffffff }));
+    m.receiveShadow = true; group.add(m);
+  }
+  const shopTex = shopAtlas(R);
+  const shopMesh = new THREE.Mesh(mergeGeometries(shops), new THREE.MeshLambertMaterial({ map: shopTex.map, emissiveMap: shopTex.glow, emissive: 0xffffff, emissiveIntensity: 0.8 }));
+  shopMesh.receiveShadow = true; group.add(shopMesh);
+  return alleys;
+}
+
+// Landings, rails and ladders up a building front, one per floor above the shops.
+function fireEscape(deco, fx, out, zc, h) {
+  const ex = fx + out * 2.6;
+  for (let fl = 1; fl < (h - 10) / 10; fl++) {
+    const y = 10 + fl * 10 - 9.4;
+    deco.push(box(Math.min(fx, ex), y, zc - 4.5, Math.max(fx, ex), y + 0.25, zc + 4.5, 0x262626));
+    deco.push(box(Math.min(ex, ex - out * 0.15), y + 2.2, zc - 4.5, Math.max(ex, ex - out * 0.15), y + 2.4, zc + 4.5, 0x262626));
+    deco.push(box(Math.min(ex, ex - out * 0.15), y + 1.1, zc - 4.5, Math.max(ex, ex - out * 0.15), y + 1.25, zc + 4.5, 0x262626));
+    for (const pz of [zc - 4.5, zc + 4.5]) deco.push(box(Math.min(ex, ex - out * 0.2), y, pz - 0.1, Math.max(ex, ex - out * 0.2), y + 2.4, pz + 0.1, 0x262626));
+    const lz = fl % 2 ? zc - 3 : zc + 1.5;
+    deco.push(box(Math.min(fx + out * 0.6, fx + out * 0.9), y - 9.6, lz, Math.max(fx + out * 0.6, fx + out * 0.9), y, lz + 1.5, 0x2e2e2e));
+  }
+}
+
+// Subway entrances, placed before anything else on the sidewalks so the curb in front of them stays clear.
+function subwayEntrances(c) {
+  const { R, D, spec, deco, dark, props } = c, subways = [];
+  for (let k = 0; k < (spec.subway || 0); k++) {
+    for (let t = 0; t < 30; t++) {
+      const left = R() < 0.5, x0 = left ? 14.5 : SWR + 2.5, z0 = 30 + R() * (D - 60);
+      const b = { x0, x1: x0 + 5, z0, z1: z0 + 11 };
+      if (!freeAt(c, b, 1)) continue;
+      addProp(c, b, 3.4);
+      for (const [a0, a1] of [[x0, x0 + 0.3], [x0 + 4.7, x0 + 5]]) deco.push(box(a0, 0.5, z0, a1, 3.4, z0 + 11, 0x1e4d2b));
+      deco.push(box(x0, 0.5, z0, x0 + 5, 3.4, z0 + 0.3, 0x1e4d2b), box(x0 + 0.3, 0.45, z0 + 0.3, x0 + 4.7, 0.52, z0 + 11, 0x060606));
+      for (const gx of [x0 + 0.15, x0 + 4.85]) { const g = new THREE.SphereGeometry(0.45, 10, 8); g.translate(gx, 4.0, z0 + 10.7); paint(g, 0x7ee08a); dark.push(g.toNonIndexed()); }
+      subways.push({ x: x0 + 2.5, z: z0 + 11.8, y: CURB });
+      // No parking at the entrance: keeps the stairs visible and shootable from the road.
+      props.push({ x0: left ? SWL : SWR - 8, x1: left ? SWL + 8 : SWR, z0: z0 - 4, z1: z0 + 20, y0: 0, y1: 0 });
+      break;
+    }
+  }
+  return subways;
+}
+
+// White-bodied models take a paint colour; the rest keep their texture.
+const PAINT = [0x1b1d22, 0x9ea4ab, 0x6b0f12, 0x24406e, 0xe8e8e8, 0x3b4a3a, 0x8a6d3b];
+const PARKED = ['taxi0', 'taxi0', 'taxi1', 'sedan', 'sedan', 'suv', 'suv'];
+
+// Parked cars along both curbs, none across the side street's mouth; a few abandoned across the road.
+function parkedCars(c) {
+  const { R, D, sd, kit, props } = c;
+  props.push({ x0: SWR - 9, x1: BR + 3, z0: sd.r0 - 2, z1: sd.r1 + 2, y0: 0, y1: 0 });
+  for (const [x0, right] of [[SWL + 1.2, false], [SWR - 1.2, true]]) {
+    let z = 20;
+    while (z < D - 20) {
+      if (R() < 0.78) z += vehicle(c, R() < 0.12 ? 'van' : PARKED[Math.floor(R() * PARKED.length)], x0, z, true, right);
+      z += 3 + R() * 9;
+    }
+  }
+  for (let k = 0; k < Math.floor(D / 70); k++) vehicle(c, R() < 0.6 ? 'taxi2' : 'suv', 30 + R() * 10, 30 + R() * (D - 60), R() < 0.5, false);
+  for (const south of [true, false]) {
+    let x = BR + 6;
+    while (x < sd.x1 - 18) {
+      const name = PARKED[Math.floor(R() * PARKED.length)];
+      if (R() < 0.7) x += vehicle(c, name, x, south ? sd.r0 + 1.2 : sd.r1 - 1.2 - kit[name].size.x, false, false);
+      x += 3 + R() * 9;
+    }
+  }
+}
+
+// Puts a model on the road with its footprint as solids; alongZ cars run with the street. Returns its length.
+function vehicle(c, name, x0, z0, alongZ, curbRight) {
+  const { R, kit } = c, { size } = kit[name];
+  const len = size.z, wd = size.x;
+  if (curbRight) x0 -= alongZ ? wd : len;
+  const b = alongZ ? { x0, x1: x0 + wd, z0, z1: z0 + len } : { x0, x1: x0 + len, z0, z1: z0 + wd };
+  if (!freeAt(c, b)) return 0;
+  const rot = alongZ ? (R() < 0.5 ? 0 : Math.PI) : (R() < 0.5 ? 1 : -1) * Math.PI / 2;
+  carSolids(c, b, kit[name].profile, alongZ, rot);
+  const tint = name === 'sedan' || name === 'van' ? PAINT[Math.floor(R() * PAINT.length)] : undefined;
+  place(c, name, (b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2, rot, tint);
+  return len;
+}
+
+// One solid per run of profile slices with similar tops, so you can hop onto the hood and then the roof.
+function carSolids(c, b, top, alongZ, rot) {
+  c.props.push(b);
+  const n = top.length, flip = alongZ ? rot !== 0 : rot < 0;
+  const h = (k) => top[flip ? n - 1 - k : k];
+  const [lo, hi] = alongZ ? [b.z0, b.z1] : [b.x0, b.x1];
+  for (let k = 0; k < n;) {
+    let e = k + 1, y = h(k);
+    while (e < n && Math.abs(h(e) - h(k)) < 0.5) y = Math.max(y, h(e++));
+    const a = lo + (hi - lo) * k / n, d = lo + (hi - lo) * e / n;
+    solid(c, alongZ ? { x0: b.x0, x1: b.x1, y0: 0, y1: y, z0: a, z1: d } : { x0: a, x1: d, y0: 0, y1: y, z0: b.z0, z1: b.z1 }, 'furn');
+    k = e;
+  }
+}
+
+// Trash bags, street lamps, hydrants, alley dumpsters and the barricaded ends. Returns where each lamp's light hangs.
+function streetFurniture(c, alleys) {
+  const { R, D, spec, kit, deco, dark, props } = c;
+  const bags = (x0, z0, len) => {
+    const b = { x0, x1: x0 + 3.2, z0, z1: z0 + len };
+    if (!freeAt(c, b, 0.8)) return;
+    addProp(c, b, 1.7);
+    const n = Math.round(len * 1.6);
+    for (let i = 0; i < n; i++) {
+      const g = new THREE.IcosahedronGeometry(1, 0);
+      const s = 0.8 + R() * 0.5;
+      g.scale(s, s * (0.65 + R() * 0.2), s);
+      g.rotateY(R() * 3);
+      g.translate(x0 + 0.9 + R() * 1.4, 0.5 + s * 0.45 + (R() < 0.3 ? 0.6 : 0), z0 + 0.8 + R() * (len - 1.6));
+      paint(g, [0x141414, 0x1b1b1f, 0x22301f, 0x1d2433, 0xdadada][R() < 0.12 ? 4 : Math.floor(R() * 4)]);
+      dark.push(g);
+    }
+  };
+  const pile = Math.round(D / 30 * (0.5 + spec.trash * 2));
+  for (let k = 0; k < pile; k++) {
+    const left = R() < 0.5, len = 3 + R() * 5 * (0.5 + spec.trash);
+    bags(left ? SWL - 3.6 : SWR + 0.4, 20 + R() * (D - 40), len);
+  }
+  // Street lamps on 0.6-stud poles.
+  const lamps = [];
+  const lamp = (x0, z0, rot) => {
+    const b = { x0, x1: x0 + 0.6, z0, z1: z0 + 0.6 };
+    if (!freeAt(c, b, 0.3)) return;
+    addProp(c, b, 16);
+    const ax = Math.cos(rot), az = -Math.sin(rot), px = x0 + 0.3, pz = z0 + 0.3;
+    place(c, 'lamp', px - ax * LAMP.pole, CURB, pz - az * LAMP.pole, rot, 0x6f8a76);
+    lamps.push({ x: px + ax * (LAMP.head - LAMP.pole), y: CURB + LAMP.y, z: pz + az * (LAMP.head - LAMP.pole) });
+  };
+  const sd = c.sd;
+  for (let z = 26; z < D - 10; z += 32) { lamp(SWL - 1.3, z, 0); lamp(SWR + 0.7, z, Math.PI); }
+  for (let x = BR + 14; x < sd.x1 - 6; x += 30) { lamp(x, sd.r0 - 1.3, -Math.PI / 2); lamp(x + 15, sd.r1 + 0.7, Math.PI / 2); }
+  // Fire hydrants.
+  for (let k = 0; k < D / 45; k++) {
+    const left = R() < 0.5, x = left ? SWL - 1.6 : SWR + 0.6, z = 22 + R() * (D - 44);
+    const b = { x0: x, x1: x + 1, z0: z, z1: z + 1 };
+    if (!freeAt(c, b, 0.5)) continue;
+    addProp(c, b, 2.9);
+    deco.push(box(x + 0.1, 0.5, z + 0.1, x + 0.9, 2.5, z + 0.9, 0xb3261e), box(x - 0.1, 1.7, z + 0.3, x + 1.1, 2.0, z + 0.7, 0xb3261e), box(x + 0.25, 2.5, z + 0.25, x + 0.75, 2.9, z + 0.75, 0xd0d0d0));
+  }
+  for (const a of alleys) {
+    const x0 = a.left ? 0.3 : W - 3.9;
+    const b = { x0, x1: x0 + 3.6, z0: a.z0 + 0.4, z1: a.z1 - 0.4 };
+    if (props.some((p) => overlap(b, p, 0.5))) continue;
+    const { size } = kit.dumpster;
+    b.x1 = b.x0 + size.x; b.z1 = b.z0 + size.z;
+    addProp(c, b, size.y);
+    place(c, 'dumpster', (b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2, a.left ? Math.PI : 0);
+  }
+  // Closed ends: jersey barriers, sawhorses and a cruiser; invisible walls stop everything.
+  for (const [zb, dir] of [[0, 1], [D, -1]]) {
+    solid(c, { x0: -20, x1: W + 20, y0: 0, y1: 40, z0: dir > 0 ? zb - 2 : zb, z1: dir > 0 ? zb : zb + 2 }, 'wall');
+    const za = dir > 0 ? zb + 0.3 : zb - 2.6;
+    for (let x = BL; x < BR; x += 10.4) {
+      const top = x > SWL - 1 && x < SWR ? 0 : CURB;
+      if ((x > 30 && x < 34) || (x > 50 && x < 54)) {
+        for (const [a, e] of [[x + 1, x + 1.4], [x + 8.6, x + 9]]) deco.push(box(a, top, za + 0.6, e, top + 3, za + 1.6, 0x444444));
+        for (let s = 0; s < 8; s++) deco.push(box(x + 0.5 + s * 1.15, top + 2.2, za + 0.9, x + 1.65 + s * 1.15, top + 3.1, za + 1.3, s % 2 ? 0xf5f5f5 : 0xe85d10));
+      } else {
+        for (const bx of [x + 2.8, x + 7.6]) place(c, 'barricade', bx, top, za + 1.15, Math.PI / 2);
+      }
+      solid(c, { x0: x + 0.2, x1: x + 10.2, y0: 0, y1: top + kit.barricade.size.y, z0: za, z1: za + 2.3 }, 'furn');
+    }
+    place(c, 'police', 39, 0, dir > 0 ? zb - 9 : zb + 9, dir > 0 ? 0.35 : Math.PI - 0.35);
+  }
+  return lamps;
+}
+
+// Nests, where rats pour out: manholes in the road, storm drains at the curb, alley corners, subway stairs.
+function placeNests(c, nav, subways, alleys) {
+  const { R, D, spec, sd, spawn, props, holes, rubble } = c, { open } = nav;
+  const flatAround = (x, z) => [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].every(([dx, dz]) => open(x + dx, z + dz));
+  const candidates = [];
+  for (const s of subways) candidates.push({ ...s, r: 1.6, kind: 'subway' });
+  for (let t = 0; t < 600 && candidates.length < 60; t++) {
+    const pick = R(), inSide = R() < 0.3, south = R() < 0.5, sx = BR + 8 + R() * (SIDE.len - 16);
+    if (pick < 0.45) candidates.push(inSide ? { x: sx, z: sd.r0 + 4 + R() * (SIDE.road - 8), y: 0, r: 1.3, kind: 'manhole' } : { x: 27 + R() * 30, z: 20 + R() * (D - 30), y: 0, r: 1.3, kind: 'manhole' });
+    else if (pick < 0.75) candidates.push(inSide ? { x: sx, z: south ? sd.r0 + 1.3 : sd.r1 - 1.3, y: 0, r: 1.0, kind: 'drain', face: south ? Math.PI / 2 : -Math.PI / 2 } : { x: R() < 0.5 ? SWL + 1.3 : SWR - 1.3, z: 20 + R() * (D - 30), y: 0, r: 1.0, kind: 'drain' });
+    else if (alleys.length) { const a = alleys[Math.floor(R() * alleys.length)]; candidates.push({ x: a.left ? 8 : W - 8, z: (a.z0 + a.z1) / 2, y: 0, r: 1.2, kind: 'alley' }); }
+  }
+  // The rat pile sits 4 studs out along this angle, so it must land on open ground; off-road nests face the street.
+  const facing = (n) => {
+    const base = n.face ?? (n.kind === 'manhole' ? null : n.kind === 'subway' ? Math.PI / 2 : n.x < W / 2 ? 0 : Math.PI);
+    for (let t = 0; t < 16; t++) {
+      const a = base === null ? R() * 6.28 : base + (R() - 0.5) * 1.4;
+      if ([4, 8, 14].every((d) => open(n.x + Math.cos(a) * d, n.z + Math.sin(a) * d))) return a;
+    }
+    return base === null ? 0 : base;
+  };
+  const nests = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3();
+  const at = (list, g, x, y, z, rx, ry, rz, hex) => { g.applyMatrix4(m.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), ONE)); list.push(paint(g, hex).toNonIndexed()); };
+  for (const n of candidates) {
+    if (nests.length >= spec.nests) break;
+    if (n.z < 10 || n.z > D - 8 || Math.hypot(spawn.x - n.x, spawn.z - n.z) < 34) continue;
+    if (nests.some((o) => Math.hypot(o.x - n.x, o.z - n.z) < 14)) continue;
+    if (n.kind !== 'subway' && (!flatAround(n.x, n.z) || props.some((o) => overlap({ x0: n.x - 1.5, x1: n.x + 1.5, z0: n.z - 1.5, z1: n.z + 1.5 }, o, 0.5)))) continue;
+    at(holes, new THREE.CircleGeometry(n.r, 20), n.x, n.y + 0.04, n.z, -Math.PI / 2, 0, 0, 0x050403);
+    if (n.kind === 'manhole') at(rubble, new THREE.CylinderGeometry(n.r, n.r, 0.2, 20), n.x + 2.2, 0.35, n.z + 0.6, 0.25, 0, 0.3, 0x3b3a37);
+    for (let k = 0; k < 6; k++) {
+      const s = 0.3 + R() * 0.45, a = R() * 6.28;
+      at(rubble, new THREE.BoxGeometry(s, s * 0.5, s), n.x + Math.cos(a) * (n.r + 0.3), n.y + s * 0.25, n.z + Math.sin(a) * (n.r + 0.3), 0, R() * 3, 0, 0x4a3c2c);
+    }
+    const a = facing(n);
+    nests.push({ x: n.x, z: n.z, y: n.y, kind: n.kind, nx: Math.cos(a), nz: Math.sin(a), ax: n.x + Math.cos(a) * 4, az: n.z + Math.sin(a) * 4 });
+  }
+  return nests;
+}
+
+// One InstancedMesh per Sketchfab model part, the lamps' glow, and the merged decoration and nest meshes.
+function finishMeshes(c, lamps) {
+  const { kit, group, placed, deco, dark, holes, rubble } = c;
+  for (const [name, list] of Object.entries(placed)) for (const part of kit[name].parts) {
+    const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
+    const tinted = list.some((q) => q.tint !== undefined);
+    list.forEach((p, i) => { im.setMatrixAt(i, p.m); if (tinted) im.setColorAt(i, new THREE.Color(p.tint ?? 0xffffff)); });
+    im.castShadow = true; im.receiveShadow = true;
+    group.add(im);
+  }
+  // Lamp light at a distance: a soft pool on the road under each head and a glow on the bulb (the few nearest
+  // lamps also get a real light, in night.js).
+  const glowTex = radialTex();
+  const pools = new THREE.Mesh(mergeGeometries(lamps.map((l) => flatPlane(l.x - 9, l.x + 9, l.z - 9, l.z + 9, 0.04, 18, 18))),
+    new THREE.MeshBasicMaterial({ map: glowTex, color: 0xb86a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pools.renderOrder = 1; group.add(pools);
+  const bulbs = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => [l.x, l.y - 0.4, l.z]), 3)),
+    new THREE.PointsMaterial({ map: glowTex, color: 0xffc070, size: 5, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  group.add(bulbs);
+  const decoMesh = new THREE.Mesh(mergeGeometries(deco.map((g) => g.index ? g.toNonIndexed() : g).concat(dark)), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  decoMesh.castShadow = true; decoMesh.receiveShadow = true;
+  group.add(decoMesh);
+  // Nest holes stay unlit black, and their covers and dirt take no shadows, so they read against the dark road.
+  if (holes.length) group.add(new THREE.Mesh(mergeGeometries(holes), new THREE.MeshBasicMaterial({ color: 0x050403 })));
+  if (rubble.length) {
+    const r = new THREE.Mesh(mergeGeometries(rubble), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    r.castShadow = true; group.add(r);
+  }
 }
 
 // ---- player.js ----
@@ -1817,7 +1925,7 @@ class Rats {
     // Golden rats run from you until `life` runs out, then escape.
     this.life = F(); this.gold = new Uint8Array(N); this.golds = []; this.escaped = 0;
     // flank: the side (radians) this rat comes at you from; lunge/cool: pounce time left and its cooldown;
-    // tx, tz: where an idle rat is sniffing toward; pitch: nose up while climbing.
+    // tx, tz: the tray an eating rat is at; pitch: nose up while climbing.
     this.flank = F(); this.lunge = F(); this.cool = F(); this.tx = F(); this.tz = F(); this.pitch = F();
     this.state = new Uint8Array(N); this.dead = new Uint8Array(N); this.cell = new Int32Array(N);
     // kind 1: a Biter (biter.js), which stalks you alone, pounces and latches on.
@@ -2200,29 +2308,18 @@ class Rats {
       // Keep out of the player's body so they mob around it instead of overlapping.
       if (d2p < 1.44 && y < py + 4) { const d = Math.sqrt(d2p) + 1e-4; x -= (dpx / d) * (1.2 - d); z -= (dpz / d) * (1.2 - d); }
       // Shoves skip the walk check below, and a rat shoved into a wall has no path back out.
-      const free = (nx, nz) => {
-        if (nx < 0.4 || nz < 0.4 || nx > world.W - 0.4 || nz > world.D - 0.4) return false;
-        const k = world.cellOf(nx, nz);
-        return !blocked[k] && hgt[k] <= y + 0.6;
-      };
-      if (x !== this.x[i] && !free(x, this.z[i])) x = this.x[i];
-      if (z !== this.z[i] && !free(x, z)) z = this.z[i];
+      if (x !== this.x[i] && !this.canStand(world, x, this.z[i], y)) x = this.x[i];
+      if (z !== this.z[i] && !this.canStand(world, x, z, y)) z = this.z[i];
 
       // Move one axis at a time against walls and furniture edges; a climber scrabbles up what stops it.
-      let climbing = false;
-      const tryMove = (nx, nz) => {
-        if (nx < 0.4 || nz < 0.4 || nx > world.W - 0.4 || nz > world.D - 0.4) return false;
-        const k = world.cellOf(nx, nz);
-        if (blocked[k]) return false;
-        if (hgt[k] > y + 0.6) { if (climber && hgt[k] <= py + 0.5) climbing = true; return false; }
-        if (hgt[k] > y) y = hgt[k];
-        return true;
-      };
+      this.stepY = y; this.climbing = false;
       const mvx = x + this.vx[i] * dt, mvz = z + this.vz[i] * dt;
-      const okX = tryMove(mvx, z);
+      const okX = this.step(world, mvx, z, climber, py);
       if (okX) x = mvx;
-      const okZ = tryMove(x, mvz);
+      const okZ = this.step(world, x, mvz, climber, py);
       if (okZ) z = mvz;
+      y = this.stepY;
+      const climbing = this.climbing;
       if (st === INWAVE && (!okX || !okZ)) {
         // Like water: ride up over anything up to 2.6 studs higher, otherwise part round it (a car) or squeeze
         // in off it (a wall the wave is hugging), and now and then a rat smacks into it and breaks off as a stray.
@@ -2275,6 +2372,23 @@ class Rats {
     this.writeInstances();
   }
 
+  // A rat at height y can stand at (x, z): inside the street, no wall, at most a step up.
+  canStand(world, x, z, y) {
+    if (x < 0.4 || z < 0.4 || x > world.W - 0.4 || z > world.D - 0.4) return false;
+    const k = world.cellOf(x, z);
+    return !world.blocked[k] && world.hgt[k] <= y + 0.6;
+  }
+
+  // One axis of a move from height this.stepY: steps up onto low furniture, and flags a climber at what stops it.
+  step(world, x, z, climber, py) {
+    if (x < 0.4 || z < 0.4 || x > world.W - 0.4 || z > world.D - 0.4) return false;
+    const k = world.cellOf(x, z), h = world.hgt[k];
+    if (world.blocked[k]) return false;
+    if (h > this.stepY + 0.6) { if (climber && h <= py + 0.5) this.climbing = true; return false; }
+    if (h > this.stepY) this.stepY = h;
+    return true;
+  }
+
   // Height of a pouncing rat above its feet.
   hop(i) {
     if (this.lunge[i] <= 0) return 0;
@@ -2312,9 +2426,8 @@ class Rats {
       if (this.kind[i] && this.lunge[i] < 0 && !hot) col[q] = 0.75 + 0.35 * Math.sin(this.time * 40);
     }
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.anim.needsUpdate = true;
-    this.mesh.instanceColor.needsUpdate = true;
+    // Upload only the live rows, not all MAX_RATS. A zero-length range would make WebGL2 upload the whole array.
+    if (n) for (const a of [this.mesh.instanceMatrix, this.anim, this.mesh.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
   }
 }
 
@@ -3973,7 +4086,8 @@ class Streak {
   kill() {
     this.count++; this.t = COMBO.gap;
     this.best = Math.max(this.best, this.count);
-    const m = 1 + COMBO.tiers.filter((k) => this.count >= k).length;
+    let m = 1;
+    for (const k of COMBO.tiers) if (this.count >= k) m++;
     if (m > this.mult) { this.mult = m; this.sfx.tier(m); }
     return this.mult;
   }
@@ -3991,22 +4105,26 @@ const multiBonus = (n) => (n < 3 ? 0 : n);
 class MultiKill {
   constructor(el, sfx) { this.el = el; this.sfx = sfx; this.reset(); }
 
-  reset() { this.n = 0; this.t = 0; this.show = 0; this.el.classList.remove('show'); }
+  reset() { this.n = 0; this.t = 0; this.show = 0; this.drawn = 0; this.el.classList.remove('show'); }
 
   kill() {
     this.n++; this.t = MULTI.gap;
-    if (this.n < 2) return;
-    const name = MULTI.names.find(([k]) => this.n >= k)[1], bonus = multiBonus(this.n);
-    this.el.innerHTML = `<b>${name}</b>${this.n >= 3 ? ` <span>x${this.n} · +$${bonus}</span>` : ''}`;
-    this.el.classList.remove('pop'); void this.el.offsetWidth; this.el.classList.add('show', 'pop');
-    this.show = 1.1;
     if (MULTI.names.some(([k]) => k === this.n)) this.sfx.multi(this.n);
   }
 
-  // Returns the bonus once a chain of 3 or more ends.
+  // Returns the bonus once a chain of 3 or more ends. The callout is redrawn here, at most once a frame, however
+  // many rats a burst kills.
   update(dt) {
+    if (this.n >= 2 && this.n !== this.drawn) {
+      this.drawn = this.n;
+      const name = MULTI.names.find(([k]) => this.n >= k)[1];
+      this.el.innerHTML = `<b>${name}</b>${this.n >= 3 ? ` <span>x${this.n} · +$${multiBonus(this.n)}</span>` : ''}`;
+      this.el.classList.add('show');
+      this.el.animate([{ transform: 'translateX(-50%) scale(1.5)' }, { transform: 'translateX(-50%) scale(1)' }], { duration: 300, easing: 'ease-out' });
+      this.show = 1.1;
+    }
     if (this.show > 0 && (this.show -= dt) <= 0) this.el.classList.remove('show');
-    if (this.t > 0 && (this.t -= dt) <= 0) { const b = multiBonus(this.n); this.n = 0; return b; }
+    if (this.t > 0 && (this.t -= dt) <= 0) { const b = multiBonus(this.n); this.n = 0; this.drawn = 0; return b; }
     return 0;
   }
 }
@@ -5109,56 +5227,347 @@ class OnYou {
   }
 }
 
+// ---- aim.js ----
+
+const CENTER = new THREE.Vector2(0, 0);
+
+// Everything goes where the crosshair points: `point` is the first wall, rat or Rat King along the view ray, and
+// `on` says what it is (0 nothing, 1 a rat, 3 the King) for the crosshair's lock-on colour.
+class Aim {
+  constructor(camera, touch) {
+    this.camera = camera; this.touch = touch;
+    this.raycaster = new THREE.Raycaster();
+    this.point = new THREE.Vector3();
+    this.on = 0;
+  }
+
+  update(world, rats, king) {
+    this.raycaster.setFromCamera(CENTER, this.camera);
+    const o = this.raycaster.ray.origin, d = this.raycaster.ray.direction;
+    let t = raySolids(world.solids, o.x, o.y, o.z, d.x, d.y, d.z, 300);
+    const tr = rats.raycast(world, o.x, o.y, o.z, d.x, d.y, d.z, Math.min(t, 160));
+    this.on = 0;
+    if (tr < t) { t = tr; this.on = 1; }
+    const tk = king ? king.raycast(o.x, o.y, o.z, d.x, d.y, d.z, t) : Infinity;
+    if (tk < t) { t = tk; this.on = 3; }
+    this.point.set(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t);
+    if (this.touch && this.on !== 3 && this.assist(rats, o, d)) this.on = 1;
+  }
+
+  // Phones: snap to the rat closest to the crosshair line, within about 8.5 degrees.
+  assist(rats, o, d) {
+    let best = 0.989, bi = -1;
+    for (let i = 0; i < rats.n; i++) {
+      const ex = rats.x[i] - o.x, ey = rats.y[i] + 0.3 - o.y, ez = rats.z[i] - o.z, l = Math.hypot(ex, ey, ez);
+      if (l > 65) continue;
+      const c = (ex * d.x + ey * d.y + ez * d.z) / l;
+      if (c > best) { best = c; bi = i; }
+    }
+    if (bi >= 0) this.point.set(rats.x[bi], rats.y[bi] + 0.3, rats.z[bi]);
+    return bi >= 0;
+  }
+
+  // The spot on the ground under the crosshair, at most `range` studs from the player: where spray and poison land.
+  ground(range, world, player, eye) {
+    const p = player.pos, a = this.point;
+    let x = a.x, z = a.z;
+    // The street surface isn't in the ray test, so a downward look lands where the ray meets your floor.
+    const rd = this.raycaster.ray.direction;
+    if (rd.y < -0.05) {
+      const tg = (eye.y - p.y) / -rd.y;
+      if (tg < Math.hypot(a.x - eye.x, a.y - eye.y, a.z - eye.z)) { x = eye.x + rd.x * tg; z = eye.z + rd.z * tg; }
+    }
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d > range) { x = p.x + (x - p.x) * range / d; z = p.z + (z - p.z) * range / d; }
+    x = Math.max(1, Math.min(world.W - 1, x)); z = Math.max(1, Math.min(world.D - 1, z));
+    return { x, y: world.hgt[world.cellOf(x, z)], z };
+  }
+}
+
+// ---- input.js ----
+
+const TOUCH_LOOK = 0.006;
+
+// Keyboard, mouse and touch. Desktop play only runs with the mouse captured; phones get a left-thumb stick,
+// right-thumb look and on-screen buttons. getMode() is the game's mode; `actions` are its responses to keys and buttons.
+class Input {
+  constructor({ canvas, touch, sfx, view, getMode, actions }) {
+    Object.assign(this, { cv: canvas, touch, sfx, view, getMode, actions });
+    this.keys = {}; this.lmb = false; this.rmb = false; this.noLock = false;
+    this.stick = { id: -1, ox: 0, oy: 0, f: 0, r: 0 };
+    this.touchJump = false; this.touchFire = false;
+    this.camTouch = -1; this.camLX = 0; this.camLY = 0;
+    this.lockByPromise = false; this.lookCalmAt = 0;
+    this.moveOut = { f: 0, r: 0 };
+    this.keyboard(); this.mouse(); this.touchControls(); this.buttons();
+  }
+
+  get firing() { return this.lmb || this.touchFire; }
+  locked() { return document.pointerLockElement === this.cv; }
+
+  // Walk input from the stick and WASD/arrows, as forward and right.
+  move() {
+    const k = this.keys, m = this.moveOut;
+    m.f = this.stick.f + (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
+    m.r = this.stick.r + (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+    return m;
+  }
+
+  // Lets go of the mouse buttons (and every key, with `keys`), e.g. when a menu opens over play.
+  release(keys) {
+    this.lmb = this.rmb = false;
+    if (keys) for (const k in this.keys) this.keys[k] = false;
+  }
+
+  // Raw input (unadjustedMovement) also avoids most of Chrome's bogus mouse jumps on fast-polling mice.
+  lockMouse() {
+    if (this.touch || this.locked() || this.noLock) return;
+    let p = null;
+    try { p = this.cv.requestPointerLock({ unadjustedMovement: true }); } catch {}
+    this.lockByPromise = !!p?.then;
+    p?.catch?.((e) => {
+      if (e.name !== 'NotSupportedError') return this.actions.lockFailed();
+      this.cv.requestPointerLock()?.catch?.(() => this.actions.lockFailed());
+    });
+  }
+
+  unlockMouse() { if (this.locked()) document.exitPointerLock(); }
+
+  keyboard() {
+    const a = this.actions;
+    addEventListener('keydown', (e) => {
+      if (a.shopOpen() && (e.code === 'KeyB' || e.code === 'Escape')) { a.closeShop(); return; }
+      const mode = this.getMode();
+      if (mode !== 'play' && mode !== 'paused') return;
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (mode !== 'play') { if (e.code === 'KeyP') a.togglePause(); return; }
+      this.keys[e.code] = true;
+      const d = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code];
+      if (d !== undefined) a.pickGun(d);
+      const act = { KeyP: a.togglePause, KeyB: a.openShop, KeyQ: a.spray, KeyE: a.poison, KeyN: a.skip, KeyT: a.toggleAuto, KeyM: a.toggleSound, KeyR: a.reload }[e.code];
+      if (act) act();
+    });
+    addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+    addEventListener('blur', () => this.release(true));
+  }
+
+  mouse() {
+    const cv = this.cv;
+    // One huge mouse delta can arrive just after the lock is taken or the window regains focus: skip that moment.
+    document.addEventListener('pointerlockchange', () => {
+      this.lookCalmAt = performance.now() + 120;
+      if (!this.locked() && this.getMode() === 'play') this.actions.togglePause();
+    });
+    addEventListener('focus', () => { this.lookCalmAt = performance.now() + 120; });
+    document.addEventListener('pointerlockerror', () => { if (!this.lockByPromise) this.actions.lockFailed(); });
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    cv.addEventListener('mousedown', (e) => {
+      this.sfx.unlock();
+      if (this.getMode() !== 'play') return;
+      if (!this.locked()) { this.lockMouse(); return; }
+      if (e.button === 0) this.lmb = true;
+      if (e.button === 2) this.rmb = true;
+    });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.lmb = false; if (e.button === 2) this.rmb = false; });
+    addEventListener('mousemove', (e) => {
+      if (this.getMode() !== 'play' || !this.locked() || performance.now() < this.lookCalmAt) return;
+      // Chrome on Windows sometimes reports a jump of about a third of the window in one event: no hand moves that fast.
+      if (Math.abs(e.movementX) > innerWidth / 3 || Math.abs(e.movementY) > innerHeight / 3) return;
+      this.view.rotate(e.movementX * 0.0026, e.movementY * 0.0026);
+    });
+  }
+
+  touchControls() {
+    const cv = this.cv, stick = this.stick;
+    cv.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      this.sfx.unlock();
+      if (e.clientX < innerWidth * 0.42 && stick.id < 0) {
+        stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY;
+        $('stick').style.cssText = `display:block;left:${e.clientX - 60}px;top:${e.clientY - 60}px`;
+        $('knob').style.transform = 'translate(0,0)';
+      } else if (this.camTouch < 0) { this.camTouch = e.pointerId; this.camLX = e.clientX; this.camLY = e.clientY; }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (e.pointerId === stick.id) {
+        let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy;
+        const l = Math.hypot(dx, dy);
+        if (l > 55) { dx *= 55 / l; dy *= 55 / l; }
+        stick.r = dx / 55; stick.f = -dy / 55;
+        $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+      } else if (e.pointerId === this.camTouch) {
+        this.view.rotate((e.clientX - this.camLX) * TOUCH_LOOK, (e.clientY - this.camLY) * TOUCH_LOOK);
+        this.camLX = e.clientX; this.camLY = e.clientY;
+      }
+    });
+    const endTouch = (e) => {
+      if (e.pointerId === stick.id) { stick.id = -1; stick.f = stick.r = 0; $('stick').style.display = 'none'; }
+      if (e.pointerId === this.camTouch) this.camTouch = -1;
+    };
+    cv.addEventListener('pointerup', endTouch);
+    cv.addEventListener('pointercancel', endTouch);
+    // Captured so the press survives the finger sliding off; dragging FIRE also turns the camera, like mobile shooters.
+    const hold = (id, set, look) => {
+      const el = $(id);
+      let lx = 0, ly = 0;
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation(); this.sfx.unlock(); set(true); el.classList.add('down');
+        try { el.setPointerCapture(e.pointerId); } catch {}
+        lx = e.clientX; ly = e.clientY;
+      });
+      if (look) el.addEventListener('pointermove', (e) => {
+        if (!el.classList.contains('down') || this.getMode() !== 'play') return;
+        this.view.rotate((e.clientX - lx) * TOUCH_LOOK, (e.clientY - ly) * TOUCH_LOOK);
+        lx = e.clientX; ly = e.clientY;
+      });
+      const up = () => { set(false); el.classList.remove('down'); };
+      el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
+    };
+    hold('btnJump', (v) => { this.touchJump = v; });
+    hold('btnFire', (v) => { this.touchFire = v; }, true);
+    if (this.touch) {
+      // Safari ignores user-scalable=no: block pinch zoom, and unlock audio on touchend, which iOS counts as a gesture.
+      document.addEventListener('gesturestart', (e) => e.preventDefault());
+      addEventListener('touchend', () => this.sfx.unlock(), { passive: true });
+    }
+  }
+
+  // The HUD's tappable buttons.
+  buttons() {
+    const a = this.actions, tap = (id, fn) => $(id).addEventListener('pointerdown', (e) => { e.stopPropagation(); fn(); });
+    $('btnPause').addEventListener('click', a.togglePause);
+    $('btnShop').addEventListener('click', (e) => { e.stopPropagation(); a.openShop(); });
+    tap('spray', a.spray); tap('poison', a.poison); tap('btnSkip', a.skip); tap('btnAuto', a.toggleAuto); tap('ammo', a.reload);
+  }
+}
+
+// ---- hud.js ----
+
+const IDS = ['toast', 'hpfill', 'hurt', 'ammoN', 'ammoM', 'ammoNote', 'sprayCd', 'sprayT', 'poisonN', 'poison', 'btnAuto', 'break', 'breakT',
+  'objective', 'bossbar', 'bossfill', 'perf', 'moneyN', 'shopReadyT', 'shopReady', 'btnShop', 'hotbar', 'mMoney', 'jobs', 'rTitle', 'rIcon', 'rStats', 'rNext'];
+
+// The in-run HUD, the results screen and the menu. Only draws: the game's state is passed in.
+class Hud {
+  constructor({ touch, sfx, shop, reticle, tally, camera, renderer, save, onPickGun, onStart, onNext }) {
+    Object.assign(this, { touch, sfx, shop, reticle, tally, camera, renderer, save });
+    this.el = {};
+    for (const id of IDS) this.el[id] = $(id);
+    this.toastT = 0; this.flash = 0; this.nudgeT = 0; this.slowT = 0; this.chimed = null;
+    this.frames = 0; this.fpsT = 0; this.fps = 0;
+    this.ret = { gun: '', spreadPx: 0, aiming: false, firing: false, moving: false, air: false, onRat: false, ammo: 1, reload: -1, mult: 1, frenzy: 0 };
+    this.el.hotbar.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('.slot');
+      if (b) { e.stopPropagation(); onPickGun(+b.dataset.i); }
+    });
+    this.el.jobs.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) onStart(b.dataset.mode); });
+    this.el.rNext.addEventListener('click', (e) => onNext(e.currentTarget.dataset.key));
+    this.credits();
+  }
+
+  toast(msg) { setText(this.el.toast, msg); setClass(this.el.toast, 'show', true); this.toastT = 3; }
+  hurt(k) { this.flash = Math.max(this.flash, k); }
+  nudgeShop() { this.nudgeT = 3; }
+
+  hotbar(tools, idx) {
+    this.el.hotbar.innerHTML = tools.map((t, i) => `<button class="slot${i === idx ? ' on' : ''}" data-i="${i}"><span class="num">${i + 1}</span><img class="si" src="${UI_ART['gun_' + t.id]}" alt=""><span class="nm">${t.short}</span></button>`).join('');
+  }
+
+  // Every frame of play. Writes go through the memo helpers, so a value that didn't change costs nothing.
+  update(dt, { run, gun, st, king, aimOn, sprayCd, player, arsenal, view, input, streak, waves, rats }) {
+    const el = this.el, save = this.save;
+    this.frames++; this.fpsT += dt;
+    if (this.fpsT >= 0.5) { this.fps = this.frames / this.fpsT; this.frames = 0; this.fpsT = 0; }
+    if (this.toastT > 0 && (this.toastT -= dt) <= 0) setClass(el.toast, 'show', false);
+    setStyle(el.hpfill, 'width', `${Math.max(0, Math.round((player.hp / player.maxHp) * 1000) / 10)}%`);
+    this.flash = Math.max(0, this.flash - dt * 1.5);
+    setStyle(el.hurt, 'opacity', String(Math.round(this.flash * 100) / 100));
+    const loaded = arsenal.loaded(gun, st), r = this.ret;
+    r.gun = gun.id; r.spreadPx = Math.tan(st.spread) / Math.tan((this.camera.fov * Math.PI) / 360) * (innerHeight / 2);
+    r.aiming = view.aiming; r.firing = input.firing; r.moving = player.speedNow > 1; r.air = !player.grounded; r.onRat = aimOn > 0;
+    r.ammo = loaded / st.mag; r.reload = arsenal.reloadT > 0 ? 1 - arsenal.reloadT / st.reload : -1; r.mult = streak.mult; r.frenzy = arsenal.frenzy;
+    this.reticle.update(dt, r);
+    setText(el.ammoN, String(loaded)); setText(el.ammoM, `/ ${st.mag}`);
+    setText(el.ammoNote, arsenal.reloadT > 0 ? 'RELOADING' : loaded === 0 ? (this.touch ? 'Tap to reload' : 'R to reload') : '');
+    setStyle(el.sprayCd, 'height', `${Math.round((sprayCd / SPRAY.cooldown) * 100)}%`);
+    setText(el.sprayT, sprayCd > 0 ? String(Math.ceil(sprayCd)) : '');
+    setText(el.poisonN, String(save.poison)); setClass(el.poison, 'empty', save.poison <= 0);
+    this.nudgeT = Math.max(0, this.nudgeT - dt);
+    this.tally.update(dt);
+    setClass(el.btnAuto, 'on', save.autoRounds);
+    // The break or the boss's health takes the objective's place, so the top centre holds one status line.
+    const boss = !!(king && run.bossUp);
+    setClass(el.break, 'hidden', !waves.resting); setClass(el.objective, 'hidden', waves.resting || boss);
+    setClass(el.bossbar, 'hidden', !boss);
+    if (boss) setStyle(el.bossfill, 'width', `${Math.round((king.hp / king.maxHp) * 1000) / 10}%`);
+    if (waves.resting) setText(el.breakT, String(Math.ceil(waves.restT)));
+    if ((this.slowT -= dt) > 0) return;
+    this.slowT = 0.15;
+    const info = this.renderer.info.render;
+    setText(el.perf, `${this.fps.toFixed(0)} fps · ${rats.n} rats · sim ${run.simMs.toFixed(2)} ms · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris`);
+    setText(el.objective, run.kind === 'survival' ? `Round ${run.wave} · Rats ${rats.n}` : `Stress test · ${rats.n} rats`);
+    setText(el.moneyN, `$${save.money}`);
+    // A quiet flag for each thing that's newly affordable; only a new gun gets the chime.
+    const fresh = run.kind === 'stress' ? [] : this.shop.fresh(), newGun = fresh.find((k) => k.startsWith('gun:'));
+    if (newGun && newGun !== this.chimed) { this.sfx.shopReady(); this.chimed = newGun; }
+    setText(el.shopReadyT, newGun ? 'New gun ready' : 'Upgrade ready');
+    setClass(el.shopReady, 'hidden', !fresh.length); setClass(el.btnShop, 'ready', fresh.length || this.nudgeT > 0);
+  }
+
+  results(run, best, record, bestStreak) {
+    const el = this.el, mins = Math.floor(run.time / 60), secs = String(Math.floor(run.time % 60)).padStart(2, '0');
+    el.rTitle.textContent = `Overrun on round ${run.wave}`;
+    el.rTitle.className = 'lose';
+    el.rIcon.src = UI_ART.rat;
+    el.rStats.innerHTML = `<div><b>${run.kills}</b> rats</div><div><b>${mins}:${secs}</b> time</div>` +
+      `<div><b>${best}</b> best streak${record ? ' <i class="rec">NEW RECORD</i>' : ` (record ${bestStreak})`}</div>` +
+      (run.golds ? `<div><b>${run.golds}</b> golden rat${run.golds > 1 ? 's' : ''}</div>` : '') +
+      (run.poisoned ? `<div><b>${run.poisoned}</b> poisoned</div>` : '') +
+      (run.kingsSlain ? `<div><b>${run.kingsSlain}</b> Rat King${run.kingsSlain > 1 ? 's' : ''} slain</div>` : '') +
+      `<div><b>$${run.earned}</b> earned</div>`;
+  }
+
+  // Results screen: one line toward the next thing worth buying, which opens the shop on it.
+  next(goal) {
+    const el = this.el.rNext, money = this.save.money;
+    el.classList.toggle('hidden', !goal);
+    if (!goal) return;
+    el.classList.toggle('can', goal.can);
+    el.style.setProperty('--p', `${Math.min(100, (100 * money) / goal.cost).toFixed(1)}%`);
+    el.innerHTML = goal.can ? `<b>${goal.name}</b> · ready to buy` : `Next: <b>${goal.name}</b> · $${money} / $${goal.cost}`;
+    el.dataset.key = goal.key;
+  }
+
+  menu() {
+    const save = this.save;
+    this.el.mMoney.textContent = `$${save.money}`;
+    this.el.jobs.innerHTML =
+      `<button class="card" data-mode="survival"><img class="ci" src="${UI_ART.survival}" alt=""><div class="cx"><div class="ct">Survival</div><div class="cb">Endless rounds. Rat King every ${KING.every}th. Best: round ${save.bestWave}</div></div></button>
+     <button class="card alt" data-mode="stress"><img class="ci" src="${UI_ART.stress}" alt=""><div class="cx"><div class="ct">Stress test</div><div class="cb">1,000 rats chase you. Watch the fps counter.</div></div></button>`;
+  }
+
+  // CC BY needs each author named where players can see it.
+  credits() {
+    const el = $('credits');
+    el.append('3D models from Sketchfab: ');
+    MODEL_CREDITS.forEach((c, i) => {
+      const a = document.createElement('a');
+      a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = c.title;
+      el.append(i ? ' · ' : '', a, ` by ${c.author} (${c.license})`);
+    });
+    el.append(`. Sounds from Freesound (CC0) by ${[...new Set(SOUND_CREDITS.map((c) => c.author))].join(', ')}. Music made with Suno.`);
+  }
+}
+
 // ---- main.js ----
 
-const $ = (id) => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
-const TOUCH_LOOK = 0.006;
 // Phones play sideways: while held upright the game freezes behind a "turn your phone" card.
 const upright = () => touch && innerHeight > innerWidth;
 document.body.classList.toggle('touch', touch);
 for (const img of document.querySelectorAll('[data-art]')) img.src = UI_ART[img.dataset.art];
 
-// ---------- save ----------
-const SAVE_KEY = 'pest-proto-v2';
-function loadSave() {
-  const d = { money: 0, owned: { nail: true }, nailUp: {}, up: {}, bestWave: 0, poison: POISON.start };
-  try {
-    const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (s) Object.assign(d, s);
-    else {
-      // v1 sold a rifle, scattergun and cone spray that are gone: keep progress, refund what was spent on them.
-      const o = JSON.parse(localStorage.getItem('pest-proto-v1'));
-      if (o) {
-        let refund = (o.owned?.shotgun ? 300 : 0) + (o.owned?.spray ? 600 : 0);
-        for (const [id, base] of [['rate', 120], ['pierce', 200], ['nozzle', 180]]) for (let l = 0; l < (o.up?.[id] || 0); l++) refund += Math.round(base * 1.6 ** l);
-        Object.assign(d, { money: (o.money || 0) + refund, bestWave: o.bestWave || 0, up: { health: o.up?.health || 0 } });
-      }
-    }
-  } catch {}
-  delete d.cleared; // which story jobs were beaten; the jobs are gone
-  // The Rivet Launcher was pulled from the shop: give back what it and its upgrades cost.
-  if (d.owned.rivet) {
-    let refund = 1800;
-    for (const [id, base] of [['mag', 90], ['rate', 120], ['multi', 250], ['heat', 300], ['pierce', 160]]) for (let l = 0; l < (d.gunUp?.rivet?.[id] || 0); l++) refund += Math.round(base * 2.2 * 1.6 ** l);
-    d.money += refund; delete d.owned.rivet; if (d.gunUp) delete d.gunUp.rivet;
-  }
-  // Upgrades used to be bought per gun: each now keeps the best gun's level for free, and the other copies are refunded.
-  if (d.gunUp) {
-    const mul = { nail: 1, scatter: 1.5, mini: 3 }, base = { mag: 90, rate: 120, multi: 250, heat: 300, pierce: 160 };
-    const paid = (gid, id, l) => { let c = 0; for (let k = 0; k < l; k++) c += Math.round(base[id] * (mul[gid] || 1) * 1.6 ** k); return c; };
-    for (const u of GUN_UPS) {
-      const have = Object.entries(d.gunUp).map(([gid, ups]) => [gid, ups[u.id] || 0]).sort((a, b) => b[1] - a[1]);
-      const keep = Math.min(u.max, have[0]?.[1] || 0);
-      d.nailUp[u.id] = Math.max(d.nailUp[u.id] || 0, keep);
-      have.forEach(([gid, l], k) => { d.money += paid(gid, u.id, l) - (k ? 0 : paid(gid, u.id, keep)); });
-    }
-    delete d.gunUp;
-  }
-  return d;
-}
 const save = loadSave();
-const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} };
+const persist = () => persistSave(save);
 
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !touch, powerPreference: 'high-performance' });
@@ -5188,7 +5597,7 @@ const tally = new CashTally($('tally'));
 const streak = new Streak(sfx);
 const multi = new MultiKill($('callout'), sfx);
 const reticle = new Reticle($('crosshair'));
-let aimOn = 0; // 1: a rat is under the crosshair, 3: the Rat King
+const aimer = new Aim(camera, touch);
 const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
@@ -5219,8 +5628,9 @@ renderer.autoClear = false;
 renderer.info.autoReset = false;
 let shotsSeen = 0;
 
-let world = null, mode = 'menu', run = null, toolIdx = 0, sprayCd = 0;
-const aim = new THREE.Vector3(), tip = new THREE.Vector3();
+// `gun` and `st` are the gun in hand and its stats, refreshed by buildHotbar whenever either can change.
+let world = null, mode = 'menu', run = null, toolIdx = 0, sprayCd = 0, gun = null, st = null;
+const tip = new THREE.Vector3();
 
 const earn = (n) => { run.earned += n; save.money += n; tally.add(n); };
 rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
@@ -5236,26 +5646,26 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
   } else if (run) {
     run.kills++; surges.kill();
     const mult = streak.kill();
-    multi.kill(); sfx.killTick(streak.count); killMarker();
+    multi.kill(); sfx.killTick(streak.count); reticle.kill();
     if (run.kind !== 'stress') earn(gold ? GOLD.pay * mult : kind ? BITER.pay * mult : streak.cash);
-    if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); hitMarker(); }
+    if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); reticle.hit(); }
     if (gold) {
       run.golds++; arsenal.frenzy = GOLD.frenzy;
       fx.burst(x, y + 0.5, z, 40, 1, 0.82, 0.2, 9, 20);
-      sfx.goldCaught(); toast(`GOLDEN RAT! +$${GOLD.pay * mult} · FRENZY`);
+      sfx.goldCaught(); hud.toast(`GOLDEN RAT! +$${GOLD.pay * mult} · FRENZY`);
     }
   }
   sfx.ratDeath(x, z);
 };
-let clock = 0, hurtFlash = 0;
-biter.onHurt = (k) => { hurtFlash = Math.max(hurtFlash, k); };
+let clock = 0;
+biter.onHurt = (k) => hud.hurt(k);
 waves.onHit = (kx, kz, k) => {
   if (!run.god) { player.hp -= WAVE.hit * k; player.lastHurt = clock; }
   player.knock(kx * WAVE.knock, kz * WAVE.knock, 30);
   run.thrownAt = run.time;
   view.shake = 2.5;
   sfx.waveHit();
-  hurtFlash = 0.8;
+  hud.hurt(0.8);
 };
 // The Rat King loads on the first run that can meet him; a page opened from file:// can't fetch him and skips him.
 let king = null;
@@ -5264,7 +5674,7 @@ const kingHooks = {
     if (!run.god) { player.hp -= amount; player.lastHurt = clock; }
     const l = Math.hypot(kx, kz) || 1;
     player.knock((kx / l) * 32, (kz / l) * 32, up);
-    run.thrownAt = run.time; view.shake = Math.max(view.shake, 2.5); hurtFlash = 0.9;
+    run.thrownAt = run.time; view.shake = Math.max(view.shake, 2.5); hud.hurt(0.9);
     sfx.waveHit();
   },
   summon(n) { surges.surge(world, world.nests, player, n, 1.15, 0.7, false); },
@@ -5275,7 +5685,7 @@ const kingHooks = {
     run.bossUp = false; run.kingsSlain++;
     earn(pay);
     fx.burst(x, 4, z, 60, 1, 0.82, 0.2, 14, 20);
-    sfx.win(); toast(`THE RAT KING IS DEAD! +$${pay}`);
+    sfx.win(); hud.toast(`THE RAT KING IS DEAD! +$${pay}`);
   },
 };
 function ensureKing() {
@@ -5293,7 +5703,7 @@ function summonKing() {
     if (k < 30 && !king.clear(world, p.x, p.z)) continue;
     run.kingN++; run.bossUp = true;
     king.spawn(x, z, Math.atan2(p.x - x, p.z - z), run.kingN);
-    toast('THE RAT KING HAS RISEN!'); sfx.duck(0.4, 2);
+    hud.toast('THE RAT KING HAS RISEN!'); sfx.duck(0.4, 2);
     return true;
   }
   return false;
@@ -5306,7 +5716,6 @@ waves.onCrush = (n) => {
 };
 
 // ---------- runs ----------
-const statsOf = (g) => gunStats(g, save.nailUp);
 const ownedGuns = () => GUNS.filter((g) => save.owned[g.id]);
 const maxHp = () => gearStats(save.up).hp;
 
@@ -5359,8 +5768,8 @@ function startRun(kind) {
   mode = 'play';
   $('menu').classList.add('hidden'); $('result').classList.add('hidden'); $('pause').classList.add('hidden'); $('hud').classList.remove('hidden');
   buildHotbar();
-  toast(kind === 'survival' ? 'Survive the rounds' : 'Stress test: 1,000 rats, you can\'t die');
-  lockMouse();
+  hud.toast(kind === 'survival' ? 'Survive the rounds' : 'Stress test: 1,000 rats, you can\'t die');
+  input.lockMouse();
 }
 
 // Survival only ends one way: overrun. (The stress test can't kill you.)
@@ -5368,7 +5777,7 @@ function endRun() {
   if (mode !== 'play') return;
   mode = 'result';
   onyou.clear();
-  if (document.pointerLockElement) document.exitPointerLock();
+  input.unlockMouse();
   view.aiming = false;
   waves.end();
   save.bestWave = Math.max(save.bestWave, run.wave);
@@ -5376,16 +5785,7 @@ function endRun() {
   if (record) save.bestStreak = streak.best;
   persist();
   music.advance();
-  const mins = Math.floor(run.time / 60), secs = String(Math.floor(run.time % 60)).padStart(2, '0');
-  $('rTitle').textContent = `Overrun on round ${run.wave}`;
-  $('rTitle').className = 'lose';
-  $('rIcon').src = UI_ART.rat;
-  $('rStats').innerHTML = `<div><b>${run.kills}</b> rats</div><div><b>${mins}:${secs}</b> time</div>` +
-    `<div><b>${streak.best}</b> best streak${record ? ' <i class="rec">NEW RECORD</i>' : ` (record ${save.bestStreak || 0})`}</div>` +
-    (run.golds ? `<div><b>${run.golds}</b> golden rat${run.golds > 1 ? 's' : ''}</div>` : '') +
-    (run.poisoned ? `<div><b>${run.poisoned}</b> poisoned</div>` : '') +
-    (run.kingsSlain ? `<div><b>${run.kingsSlain}</b> Rat King${run.kingsSlain > 1 ? 's' : ''} slain</div>` : '') +
-    `<div><b>$${run.earned}</b> earned</div>`;
+  hud.results(run, streak.best, record, save.bestStreak || 0);
   renderNext();
   $('result').classList.remove('hidden');
 }
@@ -5394,152 +5794,43 @@ function quitToMenu() {
   mode = 'menu';
   waves.end(); persist();
   if (king) king.remove();
-  if (document.pointerLockElement) document.exitPointerLock();
+  input.unlockMouse();
   $('hud').classList.add('hidden'); $('result').classList.add('hidden'); $('pause').classList.add('hidden');
-  renderMenu();
+  hud.menu();
   $('menu').classList.remove('hidden');
 }
 
-// ---------- input ----------
-const keys = {};
-let lmb = false, rmb = false;
-const stick = { id: -1, ox: 0, oy: 0, f: 0, r: 0 };
-let camTouch = -1, camLX = 0, camLY = 0, touchJump = false, touchFire = false;
-const cv = $('c');
-const locked = () => document.pointerLockElement === cv;
-// Desktop play only runs with the mouse captured: losing it, or the browser refusing it, pauses the game.
-// Raw input (unadjustedMovement) also avoids most of Chrome's bogus mouse jumps on fast-polling mice.
-let lockByPromise = false;
-function lockMouse() {
-  if (touch || locked() || testInput.noLock) return;
-  let p = null;
-  try { p = cv.requestPointerLock({ unadjustedMovement: true }); } catch {}
-  lockByPromise = !!p?.then;
-  p?.catch?.((e) => {
-    if (e.name !== 'NotSupportedError') return lockFailed();
-    cv.requestPointerLock()?.catch?.(lockFailed);
-  });
+const renderNext = () => hud.next(run.kind === 'stress' ? null : shop.nextGoal());
+
+function buildHotbar() {
+  const tools = ownedGuns();
+  if (toolIdx >= tools.length) toolIdx = 0;
+  gun = tools[toolIdx]; st = gunStats(gun, save.nailUp);
+  hud.hotbar(tools, toolIdx);
+  player.rig.gunAccent.material.color.set(gun.color);
+  vm.setGun(gun.id);
 }
+function pickGun(i) {
+  if (i >= ownedGuns().length) return;
+  toolIdx = i; buildHotbar();
+}
+
+// ---------- input, shop and pause ----------
 // Chrome refuses a re-lock for about a second after Esc.
 function lockFailed() {
   if (mode === 'play') togglePause();
   $('pNote').textContent = 'Click Resume again to grab the mouse (the browser needs a second after Esc).';
 }
-
-addEventListener('keydown', (e) => {
-  if (shop.isOpen && (e.code === 'KeyB' || e.code === 'Escape')) { closeShop(); return; }
-  if (mode !== 'play' && mode !== 'paused') return;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (mode !== 'play') { if (e.code === 'KeyP') togglePause(); return; }
-  keys[e.code] = true;
-  const d = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code];
-  if (d !== undefined && d < ownedGuns().length) { toolIdx = d; buildHotbar(); }
-  if (e.code === 'KeyP') togglePause();
-  if (e.code === 'KeyB') openShop();
-  if (e.code === 'KeyQ') deploySpray();
-  if (e.code === 'KeyE') deployPoison();
-  if (e.code === 'KeyN') waves.skip();
-  if (e.code === 'KeyT') toggleAuto();
-  if (e.code === 'KeyM') toggleSound();
-  if (e.code === 'KeyR') { const g = ownedGuns()[toolIdx]; arsenal.reload(g, statsOf(g)); }
-});
-addEventListener('keyup', (e) => { keys[e.code] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; lmb = rmb = false; });
-// One huge mouse delta can arrive just after the lock is taken or the window regains focus: skip that moment.
-let lookCalmAt = 0;
-document.addEventListener('pointerlockchange', () => {
-  lookCalmAt = performance.now() + 120;
-  if (!locked() && mode === 'play') togglePause();
-});
-addEventListener('focus', () => { lookCalmAt = performance.now() + 120; });
-document.addEventListener('pointerlockerror', () => { if (!lockByPromise) lockFailed(); });
-
-cv.addEventListener('contextmenu', (e) => e.preventDefault());
-cv.addEventListener('mousedown', (e) => {
-  sfx.unlock();
-  if (mode !== 'play') return;
-  if (!locked()) { lockMouse(); return; }
-  if (e.button === 0) lmb = true;
-  if (e.button === 2) rmb = true;
-});
-addEventListener('mouseup', (e) => { if (e.button === 0) lmb = false; if (e.button === 2) rmb = false; });
-addEventListener('mousemove', (e) => {
-  if (mode !== 'play') return;
-  if (!locked() || performance.now() < lookCalmAt) return;
-  // Chrome on Windows sometimes reports a jump of about a third of the window in one event: no hand moves that fast.
-  if (Math.abs(e.movementX) > innerWidth / 3 || Math.abs(e.movementY) > innerHeight / 3) return;
-  view.rotate(e.movementX * 0.0026, e.movementY * 0.0026);
-});
-
-cv.addEventListener('pointerdown', (e) => {
-  if (e.pointerType !== 'touch') return;
-  sfx.unlock();
-  if (e.clientX < innerWidth * 0.42 && stick.id < 0) {
-    stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY;
-    $('stick').style.cssText = `display:block;left:${e.clientX - 60}px;top:${e.clientY - 60}px`;
-    $('knob').style.transform = 'translate(0,0)';
-  } else if (camTouch < 0) { camTouch = e.pointerId; camLX = e.clientX; camLY = e.clientY; }
-});
-cv.addEventListener('pointermove', (e) => {
-  if (e.pointerId === stick.id) {
-    let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy;
-    const l = Math.hypot(dx, dy);
-    if (l > 55) { dx *= 55 / l; dy *= 55 / l; }
-    stick.r = dx / 55; stick.f = -dy / 55;
-    $('knob').style.transform = `translate(${dx}px,${dy}px)`;
-  } else if (e.pointerId === camTouch) {
-    view.rotate((e.clientX - camLX) * TOUCH_LOOK, (e.clientY - camLY) * TOUCH_LOOK);
-    camLX = e.clientX; camLY = e.clientY;
-  }
-});
-const endTouch = (e) => {
-  if (e.pointerId === stick.id) { stick.id = -1; stick.f = stick.r = 0; $('stick').style.display = 'none'; }
-  if (e.pointerId === camTouch) camTouch = -1;
-};
-cv.addEventListener('pointerup', endTouch);
-cv.addEventListener('pointercancel', endTouch);
-// Captured so the press survives the finger sliding off; dragging FIRE also turns the camera, like mobile shooters.
-const hold = (id, set, look) => {
-  const el = $(id);
-  let lx = 0, ly = 0;
-  el.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); e.stopPropagation(); sfx.unlock(); set(true); el.classList.add('down');
-    try { el.setPointerCapture(e.pointerId); } catch {}
-    lx = e.clientX; ly = e.clientY;
-  });
-  if (look) el.addEventListener('pointermove', (e) => {
-    if (!el.classList.contains('down') || mode !== 'play') return;
-    view.rotate((e.clientX - lx) * TOUCH_LOOK, (e.clientY - ly) * TOUCH_LOOK);
-    lx = e.clientX; ly = e.clientY;
-  });
-  const up = () => { set(false); el.classList.remove('down'); };
-  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
-};
-hold('btnJump', (v) => { touchJump = v; });
-hold('btnFire', (v) => { touchFire = v; }, true);
-if (touch) {
-  // Safari ignores user-scalable=no: block pinch zoom, and unlock audio on touchend, which iOS counts as a gesture.
-  document.addEventListener('gesturestart', (e) => e.preventDefault());
-  addEventListener('touchend', () => sfx.unlock(), { passive: true });
-}
-$('btnPause').addEventListener('click', togglePause);
-$('btnShop').addEventListener('click', (e) => { e.stopPropagation(); openShop(); });
-$('spray').addEventListener('pointerdown', (e) => { e.stopPropagation(); deploySpray(); });
-$('poison').addEventListener('pointerdown', (e) => { e.stopPropagation(); deployPoison(); });
-$('btnSkip').addEventListener('pointerdown', (e) => { e.stopPropagation(); waves.skip(); });
-$('btnAuto').addEventListener('pointerdown', (e) => { e.stopPropagation(); toggleAuto(); });
 function toggleAuto() {
   if (!run || run.kind !== 'survival') return;
   save.autoRounds = !save.autoRounds; persist();
   if (save.autoRounds) waves.skip();
-  toast(save.autoRounds ? 'Auto rounds ON · no breaks' : 'Auto rounds OFF · a break after each round');
+  hud.toast(save.autoRounds ? 'Auto rounds ON · no breaks' : 'Auto rounds OFF · a break after each round');
 }
-$('ammo').addEventListener('pointerdown', (e) => { e.stopPropagation(); const g = ownedGuns()[toolIdx]; arsenal.reload(g, statsOf(g)); });
 
-// ---------- shop ----------
 const shop = createShop(save, persist, () => {
   sfx.multi(6);
-  renderMenu();
+  hud.menu();
   if (!run) return;
   buildHotbar();
   const hp = maxHp();
@@ -5547,24 +5838,22 @@ const shop = createShop(save, persist, () => {
 }, kit.guns);
 function openShop() {
   if (mode !== 'play') return;
-  mode = 'shop'; lmb = rmb = false;
-  for (const k in keys) keys[k] = false;
-  if (locked()) document.exitPointerLock();
-  shop.open(ownedGuns()[toolIdx].id);
+  mode = 'shop';
+  input.release(true); input.unlockMouse();
+  shop.open(gun.id);
 }
 function closeShop() {
   shop.close();
-  if (mode === 'shop') { mode = 'play'; lockMouse(); } else if (mode === 'result') { renderNext(); $('result').classList.remove('hidden'); } else renderMenu();
+  if (mode === 'shop') { mode = 'play'; input.lockMouse(); } else if (mode === 'result') { renderNext(); $('result').classList.remove('hidden'); } else hud.menu();
 }
 $('sClose').addEventListener('click', closeShop);
 $('mShop').addEventListener('click', () => shop.open());
 
 function togglePause() {
   if (mode === 'play') {
-    mode = 'paused'; lmb = rmb = false;
-    if (locked()) document.exitPointerLock();
+    mode = 'paused'; input.release(); input.unlockMouse();
     $('pause').classList.remove('hidden');
-  } else if (mode === 'paused') { mode = 'play'; $('pause').classList.add('hidden'); $('pNote').textContent = ''; lockMouse(); }
+  } else if (mode === 'paused') { mode = 'play'; $('pause').classList.add('hidden'); $('pNote').textContent = ''; input.lockMouse(); }
 }
 $('pResume').addEventListener('click', togglePause);
 function toggleSound() { sfx.unlock(); sfx.toggleMute(); $('pSound').textContent = `Sound: ${sfx.muted ? 'Off' : 'On'}`; }
@@ -5577,135 +5866,25 @@ $('pQuit').addEventListener('click', quitToMenu);
 $('rMenu').addEventListener('click', quitToMenu);
 $('rRetry').addEventListener('click', () => startRun(run.kind));
 
-// ---------- aiming: everything goes where the crosshair points ----------
-const raycaster = new THREE.Raycaster();
-const CENTER = new THREE.Vector2(0, 0);
-function computeAim() {
-  raycaster.setFromCamera(CENTER, camera);
-  const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  let t = raySolids(world.solids, o.x, o.y, o.z, d.x, d.y, d.z, 300);
-  const tr = rats.raycast(world, o.x, o.y, o.z, d.x, d.y, d.z, Math.min(t, 160));
-  aimOn = 0;
-  if (tr < t) { t = tr; aimOn = 1; }
-  const tk = king ? king.raycast(o.x, o.y, o.z, d.x, d.y, d.z, t) : Infinity;
-  if (tk < t) { t = tk; aimOn = 3; }
-  aim.set(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t);
-  if (touch && aimOn !== 3 && assist(o, d)) aimOn = 1;
-}
-// Phones: snap to the rat closest to the crosshair line, within about 8.5 degrees.
-function assist(o, d) {
-  let best = 0.989, bi = -1;
-  for (let i = 0; i < rats.n; i++) {
-    const ex = rats.x[i] - o.x, ey = rats.y[i] + 0.3 - o.y, ez = rats.z[i] - o.z, l = Math.hypot(ex, ey, ez);
-    if (l > 65) continue;
-    const c = (ex * d.x + ey * d.y + ez * d.z) / l;
-    if (c > best) { best = c; bi = i; }
-  }
-  if (bi >= 0) aim.set(rats.x[bi], rats.y[bi] + 0.3, rats.z[bi]);
-  return bi >= 0;
-}
-
-// ---------- HUD ----------
-let toastT = 0;
-function toast(msg) { $('toast').textContent = msg; $('toast').classList.add('show'); toastT = 3; }
-function buildHotbar() {
-  const tools = ownedGuns();
-  if (toolIdx >= tools.length) toolIdx = 0;
-  $('hotbar').innerHTML = tools.map((t, i) => `<button class="slot${i === toolIdx ? ' on' : ''}" data-i="${i}"><span class="num">${i + 1}</span><img class="si" src="${UI_ART['gun_' + t.id]}" alt=""><span class="nm">${t.short}</span></button>`).join('');
-  for (const b of $('hotbar').querySelectorAll('.slot')) b.addEventListener('pointerdown', (e) => { e.stopPropagation(); toolIdx = +b.dataset.i; buildHotbar(); });
-  const t = tools[toolIdx];
-  player.rig.gunAccent.material.color.set(t.color);
-  vm.setGun(t.id);
-}
-let hudT = 0, frames = 0, fpsT = 0, fps = 0;
-const hitMarker = () => reticle.hit();
-const killMarker = () => reticle.kill();
-function hud(dt) {
-  frames++; fpsT += dt;
-  if (fpsT >= 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
-  if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
-  $('hpfill').style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
-  hurtFlash = Math.max(0, hurtFlash - dt * 1.5);
-  $('hurt').style.opacity = hurtFlash;
-  const g = ownedGuns()[toolIdx], st = statsOf(g);
-  const loaded = arsenal.loaded(g, st);
-  reticle.update(dt, {
-    gun: g.id, spreadPx: Math.tan(st.spread) / Math.tan((camera.fov * Math.PI) / 360) * (innerHeight / 2),
-    aiming: view.aiming, firing: lmb || touchFire, moving: player.speedNow > 1, air: !player.grounded, onRat: aimOn > 0,
-    ammo: loaded / st.mag, reload: arsenal.reloadT > 0 ? 1 - arsenal.reloadT / st.reload : -1, mult: streak.mult, frenzy: arsenal.frenzy,
-  });
-  $('ammoN').textContent = arsenal.loaded(g, st); $('ammoM').textContent = `/ ${st.mag}`;
-  $('ammoNote').textContent = arsenal.reloadT > 0 ? 'RELOADING' : arsenal.loaded(g, st) === 0 ? (touch ? 'Tap to reload' : 'R to reload') : '';
-  $('sprayCd').style.height = `${(sprayCd / SPRAY.cooldown) * 100}%`;
-  $('sprayT').textContent = sprayCd > 0 ? Math.ceil(sprayCd) : '';
-  $('poisonN').textContent = save.poison; $('poison').classList.toggle('empty', save.poison <= 0);
-  shopNudge = Math.max(0, shopNudge - dt);
-  tally.update(dt);
-  const bonus = multi.update(dt);
-  if (bonus && run.kind !== 'stress') earn(bonus);
-  streak.update(dt);
-  $('btnAuto').classList.toggle('on', !!save.autoRounds);
-  // The break or the boss's health takes the objective's place, so the top centre holds one status line.
-  const boss = !!(king && run.bossUp);
-  $('break').classList.toggle('hidden', !waves.resting); $('objective').classList.toggle('hidden', waves.resting || boss);
-  $('bossbar').classList.toggle('hidden', !boss);
-  if (boss) $('bossfill').style.width = `${(king.hp / king.maxHp) * 100}%`;
-  if (waves.resting) $('breakT').textContent = Math.ceil(waves.restT);
-  hudT -= dt;
-  if (hudT > 0) return;
-  hudT = 0.15;
-  const info = renderer.info.render;
-  $('perf').textContent = `${fps.toFixed(0)} fps · ${rats.n} rats · sim ${run.simMs.toFixed(2)} ms · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris`;
-  $('objective').textContent = run.kind === 'survival' ? `Round ${run.wave} · Rats ${rats.n}` : `Stress test · ${rats.n} rats`;
-  $('moneyN').textContent = `$${save.money}`;
-  // A quiet flag for each thing that's newly affordable; only a new gun gets the chime.
-  const fresh = run.kind === 'stress' ? [] : shop.fresh(), gun = fresh.find((k) => k.startsWith('gun:'));
-  if (gun && gun !== chimed) { sfx.shopReady(); chimed = gun; }
-  const ready = fresh.length > 0;
-  $('shopReadyT').textContent = gun ? 'New gun ready' : 'Upgrade ready';
-  $('shopReady').classList.toggle('hidden', !ready); $('btnShop').classList.toggle('ready', ready || shopNudge > 0);
-}
-let chimed = null;
-
-// Results screen: one line toward the next thing worth buying, which opens the shop on it.
-function renderNext() {
-  const goal = run.kind === 'stress' ? null : shop.nextGoal(), el = $('rNext');
-  el.classList.toggle('hidden', !goal);
-  if (!goal) return;
-  el.classList.toggle('can', goal.can);
-  el.style.setProperty('--p', `${Math.min(100, (100 * save.money) / goal.cost).toFixed(1)}%`);
-  el.innerHTML = goal.can ? `<b>${goal.name}</b> · ready to buy` : `Next: <b>${goal.name}</b> · $${save.money} / $${goal.cost}`;
-  el.dataset.key = goal.key;
-}
-$('rNext').addEventListener('click', (e) => { $('result').classList.add('hidden'); shop.open(null, e.currentTarget.dataset.key); });
-
-
-// ---------- menu ----------
-function renderMenu() {
-  $('mMoney').textContent = `$${save.money}`;
-  $('jobs').innerHTML =
-    `<button class="card" data-mode="survival"><img class="ci" src="${UI_ART.survival}" alt=""><div class="cx"><div class="ct">Survival</div><div class="cb">Endless rounds. Rat King every ${KING.every}th. Best: round ${save.bestWave}</div></div></button>
-     <button class="card alt" data-mode="stress"><img class="ci" src="${UI_ART.stress}" alt=""><div class="cx"><div class="ct">Stress test</div><div class="cb">1,000 rats chase you. Watch the fps counter.</div></div></button>`;
-  for (const b of $('jobs').querySelectorAll('[data-mode]')) b.addEventListener('click', () => startRun(b.dataset.mode));
-}
-renderMenu();
-{
-  // CC BY needs each author named where players can see it.
-  const el = $('credits');
-  el.append('3D models from Sketchfab: ');
-  MODEL_CREDITS.forEach((c, i) => {
-    const a = document.createElement('a');
-    a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = c.title;
-    el.append(i ? ' · ' : '', a, ` by ${c.author} (${c.license})`);
-  });
-  el.append(`. Sounds from Freesound (CC0) by ${[...new Set(SOUND_CREDITS.map((c) => c.author))].join(', ')}. Music made with Suno.`);
-}
+const input = new Input({
+  canvas: $('c'), touch, sfx, view, getMode: () => mode,
+  actions: {
+    shopOpen: () => shop.isOpen, closeShop, openShop, togglePause, lockFailed, pickGun, toggleAuto, toggleSound,
+    spray: deploySpray, poison: deployPoison, skip: () => waves.skip(), reload: () => { if (gun) arsenal.reload(gun, st); },
+  },
+});
+const hud = new Hud({
+  touch, sfx, shop, reticle, tally, camera, renderer, save,
+  onPickGun: pickGun, onStart: startRun,
+  onNext: (key) => { $('result').classList.add('hidden'); shop.open(null, key); },
+});
+hud.menu();
 
 // ---------- loop ----------
 function spawnStep(dt) {
   if (run.kind === 'stress') { for (let k = 0; rats.n < 1000 && k < 40; k++) spawnFar(HUNT); return; }
   const msg = surges.update(dt, world, player, run, save.autoRounds);
-  if (msg) toast(msg);
+  if (msg) hud.toast(msg);
   // Every few survival rounds the King comes up with half the round's rats.
   if (king && run.kind === 'survival' && run.wave % KING.every === 0 && run.kingRound !== run.wave && !waves.resting && summonKing()) {
     run.kingRound = run.wave; run.waveLeft = Math.round(run.waveLeft * 0.5);
@@ -5727,7 +5906,7 @@ function sounds(dt) {
   hurtRate += (Math.max(0, lastHp - hp) / 0.1 - hurtRate) * 0.25; lastHp = hp;
   const heat = Math.min(1, near / 25) * 0.4 + Math.min(1, rats.biters / 5) * 0.25 + Math.min(1, hurtRate / 0.06) * 0.3
     + (waves.w ? 0.2 + 0.4 * waves.near : 0) + Math.max(0, 0.5 - hp) * 0.6 + Math.min(1, rats.n / 300) * 0.15
-    + (lmb || touchFire ? 0.12 : 0) + (run.bossUp ? 0.45 : 0);
+    + (input.firing ? 0.12 : 0) + (run.bossUp ? 0.45 : 0);
   music.intensity(Math.min(1, heat));
 }
 
@@ -5755,30 +5934,14 @@ function stomp() {
   });
   fx.burst(p.x, p.y + 0.2, p.z, 24, 0.55, 0.5, 0.45, 7, 40);
   sfx.land(n);
-  if (n) hitMarker();
-}
-
-// The spot on the ground under the crosshair, at most `range` studs from you: where spray and poison land.
-function groundAim(range) {
-  const p = player.pos, e = view.eye;
-  let x = aim.x, z = aim.z;
-  // The street surface isn't in the ray test, so a downward look lands where the ray meets your floor.
-  const rd = raycaster.ray.direction;
-  if (rd.y < -0.05) {
-    const tg = (e.y - p.y) / -rd.y;
-    if (tg < Math.hypot(aim.x - e.x, aim.y - e.y, aim.z - e.z)) { x = e.x + rd.x * tg; z = e.z + rd.z * tg; }
-  }
-  const d = Math.hypot(x - p.x, z - p.z);
-  if (d > range) { x = p.x + (x - p.x) * range / d; z = p.z + (z - p.z) * range / d; }
-  x = Math.max(1, Math.min(world.W - 1, x)); z = Math.max(1, Math.min(world.D - 1, z));
-  return { x, y: world.hgt[world.cellOf(x, z)], z };
+  if (n) reticle.hit();
 }
 
 // Exterminator spray: a gas cloud where you aim that rats won't enter.
 function deploySpray() {
   if (mode !== 'play' || sprayCd > 0) return;
   sprayCd = SPRAY.cooldown;
-  const { x, y, z } = groundAim(SPRAY.range);
+  const { x, y, z } = aimer.ground(SPRAY.range, world, player, view.eye);
   const g = gearStats(save.up);
   gas.add(x, y, z, g.cloud, g.linger);
   vm.sprayWave();
@@ -5787,12 +5950,11 @@ function deploySpray() {
 }
 
 // Rat poison: tossed from your hand to where you aim. Out of trays, it points you at the shop instead.
-let shopNudge = 0;
 function deployPoison() {
   if (mode !== 'play') return;
-  if (save.poison <= 0) { toast('Out of poison · buy more in the shop'); shopNudge = 3; sfx.dry(); return; }
+  if (save.poison <= 0) { hud.toast('Out of poison · buy more in the shop'); hud.nudgeShop(); sfx.dry(); return; }
   save.poison--; persist();
-  const { x, y, z } = groundAim(POISON.range), e = view.eye;
+  const { x, y, z } = aimer.ground(POISON.range, world, player, view.eye), e = view.eye;
   poison.throw(e.x, e.y - 0.5, e.z, x, y, z);
   sfx.play('step', { vol: 0.4, rate: 1.6 });
 }
@@ -5800,17 +5962,12 @@ function deployPoison() {
 function play(dt, time) {
   run.time += dt; clock = time;
   sprayCd = Math.max(0, sprayCd - dt);
-  const move = { f: stick.f, r: stick.r };
-  if (keys.KeyW || keys.ArrowUp) move.f += 1;
-  if (keys.KeyS || keys.ArrowDown) move.f -= 1;
-  if (keys.KeyD || keys.ArrowRight) move.r += 1;
-  if (keys.KeyA || keys.ArrowLeft) move.r -= 1;
-  const firing = lmb || touchFire;
-  view.aiming = rmb;
+  const keys = input.keys, firing = input.firing;
+  view.aiming = input.rmb;
   const slow = (1 - Math.min(RAT.maxSlow, rats.crowd * RAT.wade)) * biter.slow;
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && !firing && !view.aiming;
   const wasAir = !player.grounded, fallV = player.vy;
-  player.update(dt, move, keys.Space || touchJump, view.yaw, sprint, slow, world.solids);
+  player.update(dt, input.move(), keys.Space || input.touchJump, view.yaw, sprint, slow, world.solids);
   run.air = wasAir ? run.air + dt : 0;
   const jumped = !wasAir && !player.grounded && player.vy > 0;
   if (wasAir && player.grounded) view.land(Math.min(1, Math.max(0, -fallV - 8) / 45));
@@ -5833,10 +5990,10 @@ function play(dt, time) {
   const t0 = performance.now();
   rats.update(dt, world, player, time);
   run.simMs += (performance.now() - t0 - run.simMs) * 0.1;
-  if (rats.escaped > escaped) { toast('The golden rat got away!'); sfx.goldEscaped(); }
+  if (rats.escaped > escaped) { hud.toast('The golden rat got away!'); sfx.goldEscaped(); }
   if (king && king.active) king.update(dt, world, player, time);
   biter.update(dt, run, world, player, view, jumped, waves.resting);
-  if (biter.wounded) hitMarker();
+  if (biter.wounded) reticle.hit();
   onyou.update(dt, rats, view, biter);
   if (rats.golds.length && Math.random() < dt * 8) { const g = rats.golds[0]; fx.burst(rats.x[g], rats.y[g] + 0.6, rats.z[g], 2, 1, 0.85, 0.25, 2, -3); }
 
@@ -5849,15 +6006,14 @@ function play(dt, time) {
     player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.02 * regen * dt);
   }
 
-  computeAim();
-  const gun = ownedGuns()[toolIdx], st = statsOf(gun);
-  const reloading = arsenal.reloadT > 0 && arsenal.reloadOf === gun.id;
+  aimer.update(world, rats, king);
+  const aim = aimer.point, reloading = arsenal.reloadT > 0 && arsenal.reloadOf === gun.id;
   vm.update(dt, camera, view, view.aiming, reloading ? 1 - arsenal.reloadT / st.reload : 0, gun.id === 'mini' && firing && !reloading, player.vy);
   vm.tipWorld(tip);
   shotDir.subVectors(aim, tip).normalize(); shotRight.setFromMatrixColumn(camera.matrixWorld, 0);
   if (vm.wandSpraying(wandTip, wandDir)) fx.spray(wandTip.x, wandTip.y, wandTip.z, wandDir.x, wandDir.y, wandDir.z, 5);
   player.aimPitch = Math.max(-0.9, Math.min(0.9, -view.pitch));
-  if (arsenal.update(dt, gun, firing, view.eye, tip, aim, world, st) > 0) hitMarker();
+  if (arsenal.update(dt, gun, firing, view.eye, tip, aim, world, st) > 0) reticle.hit();
   // A low frame rate can fit several shots in one frame: each gets its kick and flash (capped).
   for (let k = Math.min(3, arsenal.shots - shotsSeen); k > 0; k--) {
     const p = PUNCH[gun.id];
@@ -5867,8 +6023,14 @@ function play(dt, time) {
   shotsSeen = arsenal.shots;
   if (vm.pumped) { vm.pumped = false; gfx.pump(tip, shotDir, shotRight); sfx.rack(); }
 
+  const bonus = multi.update(dt);
+  if (bonus && run.kind !== 'stress') earn(bonus);
+  streak.update(dt);
   if (player.hp <= 0) endRun();
 }
+
+// What the HUD reads each frame; the fixed references are set once, the rest just before each draw.
+const hudState = { run: null, gun: null, st: null, king: null, aimOn: 0, sprayCd: 0, player, arsenal, view, input, streak, waves, rats };
 
 let last = performance.now();
 function frame(now) {
@@ -5880,7 +6042,8 @@ function tick(dt, time) {
   renderer.info.reset();
   if ((mode === 'play') !== sfx.active) sfx.setActive(mode === 'play');
   if (sfx.ctx) { music.attach(sfx.ctx, sfx.master); music.update(dt, mode, mode === 'menu' || mode === 'result' || waves.resting); }
-  document.body.classList.toggle('inrun', mode === 'play' || mode === 'paused' || mode === 'shop');
+  const inRun = mode === 'play' || mode === 'paused' || mode === 'shop';
+  setClass(document.body, 'inrun', inRun);
   if (world && mode === 'play' && !upright()) play(dt, time);
   if (world) {
     fx.update(mode === 'play' ? dt : 0);
@@ -5888,11 +6051,15 @@ function tick(dt, time) {
     waveBody.update(mode === 'play' ? dt : 0, waves.w);
     if (mode !== 'play') view.update(player.pos, dt);
     if (mode !== 'paused') player.animate(mode === 'play' ? 0 : dt, mode === 'play');
-    night.update(mode === 'play' ? dt : 0, world, player.pos, view.eye, aim);
+    night.update(mode === 'play' ? dt : 0, world, player.pos, view.eye, aimer.point);
     renderer.clear();
     renderer.render(scene, camera);
-    if (mode === 'play' || mode === 'paused' || mode === 'shop') { renderer.clearDepth(); renderer.render(vm.scene, camera); }
-    if (mode === 'play') hud(dt);
+    if (inRun) { renderer.clearDepth(); renderer.render(vm.scene, camera); }
+    if (mode === 'play') {
+      const h = hudState;
+      h.run = run; h.gun = gun; h.st = st; h.king = king; h.aimOn = aimer.on; h.sprayCd = sprayCd;
+      hud.update(dt, h);
+    }
   } else {
     renderer.clear();
     renderer.render(scene, camera);
@@ -5900,9 +6067,8 @@ function tick(dt, time) {
 }
 requestAnimationFrame(frame);
 
-// Test hook: input state the bot can drive, and manual stepping when the tab is throttled.
-const testInput = { set lmb(v) { lmb = v; }, keys, noLock: false };
-window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput, aim, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou };
+// Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
+window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou };
 
 </script>
 

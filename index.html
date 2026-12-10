@@ -553,9 +553,9 @@ const RAT = {
   packMin: 6, orbit: 4.6, lungeRange: 5.5, lungeTime: 0.3, lungeSpeed: 2.4, climbSpeed: 4,
   // Rats round your legs (within crowdRange) each slow you by `wade`, up to maxSlow: a horde bogs you down.
   crowdRange: 2.6, wade: 0.035, maxSlow: 0.65,
-  // Under `company` rats close by, a hunter drifts toward the `min`+ hunters within ~12 studs; front-runners slow to
-  // `wait`, stragglers speed to `hurry`. Within `free` studs of you they just attack.
-  group: { free: 8, min: 3, company: 4, pull: 1.4, lead: 3, wait: 0.55, hurry: 1.25 },
+  // Under `company` rats close by, a hunter drifts toward a bunch of `min`+ hunters ahead of it on its way to you;
+  // stragglers `lead` studs behind their bunch speed to `hurry`. Nobody waits. Within `free` studs they just attack.
+  group: { free: 8, min: 3, company: 4, pull: 1.6, ahead: 0, lead: 3, hurry: 1.45 },
 };
 
 // The Biter (biter.js): a lone stalker that crouches within `pounce` studs, leaps and latches on, biting `dps` until
@@ -2193,8 +2193,8 @@ class Rats {
     return Infinity;
   }
 
-  // A lonely rat turns toward the hunters around it; one ahead of them eases off, one behind hurries, so they
-  // arrive in clumps. Returns true with the new velocity in (fvx, fvz).
+  // A lonely rat bends toward hunters ahead of it on its way to you, and one behind its bunch hurries, so they
+  // arrive in clumps without anyone holding back. Returns true with the new velocity in (fvx, fvz).
   flock(c, ci, cj, x, z, dvx, dvz, sp, counted, world) {
     const G = RAT.group, kw = this.kw, kd = this.kd, ki = ci >> 2, kj = cj >> 2;
     const own = kj * kw + ki;
@@ -2216,7 +2216,7 @@ class Rats {
     if (close < G.company && topN > 0) {
       const self = counted && top === own;
       mx = (this.kx[top] - (self ? x : 0)) / topN - x; mz = (this.kz[top] - (self ? z : 0)) / topN - z; ml = Math.hypot(mx, mz) + 1e-4;
-      let open = true;
+      let open = (mx * dvx + mz * dvz) / (ml * sp) > G.ahead;
       for (let t = 2; t < ml && open; t += 2) open = !world.blocked[world.cellOf(x + (mx / ml) * t, z + (mz / ml) * t)];
       if (open) pull = (1 - close / G.company) * Math.min(1, ml / 4) * G.pull;
     }
@@ -2224,7 +2224,7 @@ class Rats {
     const ul = Math.hypot(ux, uz) + 1e-4;
     // Positive: this rat is that many studs nearer you (by walking distance) than its bunch.
     const ahead = (sd / gn - world.dist[c]) * CELL;
-    const pace = world.dist[c] >= 1e8 ? 1 : ahead > G.lead ? G.wait : ahead < -G.lead ? G.hurry : 1;
+    const pace = world.dist[c] < 1e8 && ahead < -G.lead ? G.hurry : 1;
     this.fvx = (ux / ul) * sp * pace; this.fvz = (uz / ul) * sp * pace;
     return true;
   }
@@ -2671,13 +2671,13 @@ const GLOW = -1, STREAK = -2;
 const FRAME = { STAR, JET, CONE, SPARK, SMOKE, GLOW, STREAK };
 
 // Per gun: flash sizes (studs), smoke puffs per shot, nail trail length / width / speed, nail size, sparks per
-// impact, casing kind. Nails fly slow enough to follow by eye; the hit itself is still instant.
+// impact, casing kind. The hit itself is instant; the nail and its streak follow at the trail speed.
 const LOOK = {
-  nail: { star: 0.2, jet: [0.36, 0.12], cone: 0, smoke: 1, puff: [0.12, 1.2], tracer: [2.2, 0.1, 150], nail: 1, sparks: 5, casing: null },
-  scatter: { star: 0.42, jet: [0.7, 0.3], cone: 1, smoke: 5, puff: [0.3, 2.4], tracer: [1.5, 0.08, 130], nail: 0.8, sparks: 3, casing: 'shell' },
-  mini: { star: 0.26, jet: [0.5, 0.15], cone: 0, smoke: 0.4, puff: [0.18, 1.6], tracer: [2.6, 0.1, 170], nail: 0.9, sparks: 4, casing: 'link' },
+  nail: { star: 0.2, jet: [0.36, 0.12], cone: 0, smoke: 1, puff: [0.12, 1.2], tracer: [6, 0.08, 230], nail: 1, sparks: 5, casing: null },
+  scatter: { star: 0.42, jet: [0.7, 0.3], cone: 1, smoke: 5, puff: [0.3, 2.4], tracer: [3.5, 0.05, 260], nail: 0.8, sparks: 3, casing: 'shell' },
+  mini: { star: 0.26, jet: [0.5, 0.15], cone: 0, smoke: 0.4, puff: [0.18, 1.6], tracer: [6, 0.07, 290], nail: 0.9, sparks: 4, casing: 'link' },
   // Class weapons that fire rivets (the Railgunner's and the Pilot's).
-  rivet: { star: 0.3, jet: [0.55, 0.2], cone: 0, smoke: 1, puff: [0.15, 1.4], tracer: [3.2, 0.16, 200], nail: 1.4, sparks: 7, casing: null },
+  rivet: { star: 0.3, jet: [0.55, 0.2], cone: 0, smoke: 1, puff: [0.15, 1.4], tracer: [3.6, 0.12, 280], nail: 1.4, sparks: 7, casing: null },
 };
 
 let atlasTex = null;
@@ -2948,11 +2948,14 @@ class Nails {
   }
 
   // stick: it stays in the surface it hit. tint: the shot's colour, warming the shank of a flying nail.
-  fire(m, dx, dy, dz, dist, speed, size, stick, age, tint) {
+  fire(m, dx, dy, dz, dist, speed, size, stick, tint) {
     const i = this.head; this.head = (i + 1) % this.n;
-    this.p.set([m.x, m.y, m.z], i * 3); this.d.set([dx, dy, dz], i * 3);
+    // The gun is drawn over the street, so the nail starts with its head already clear of the barrel.
+    const clear = Math.min(dist, 0.6 * size + 0.12);
+    this.p.set([m.x + dx * clear, m.y + dy * clear, m.z + dz * clear], i * 3); this.d.set([dx, dy, dz], i * 3);
+    dist -= clear;
     this.dist[i] = dist; this.speed[i] = speed; this.size[i] = size; this.stick[i] = stick ? 1 : 0;
-    this.age[i] = age; this.life[i] = dist / speed + (stick ? 14 : 0);
+    this.age[i] = 0; this.life[i] = dist / speed + (stick ? 14 : 0);
     this.hot.setRGB(...tint).lerp(this.c.setRGB(1, 1, 1), 0.4).multiplyScalar(0.95);
     this.mesh.setColorAt(i, this.hot);
     this.mesh.instanceColor.needsUpdate = true;
@@ -3048,10 +3051,9 @@ class GunFX {
     const L = LOOK[gun];
     const d = Math.hypot(hx - m.x, hy - m.y, hz - m.z);
     const r = ((color >> 16) & 255) / 255, g = ((color >> 8) & 255) / 255, b = (color & 255) / 255;
-    // Held back up to a frame, so the first frame shows the nail just leaving the barrel, not already 2 studs out.
-    const age = -Math.random() / 60, k = 1 / (d || 1);
-    this.glow.add({ mode: 2, p: [m.x, m.y, m.z], q: [hx, hy, hz], size: L.tracer[1], grow: L.tracer[0], len: L.tracer[2], frame: STREAK, life: (d + L.tracer[0]) / L.tracer[2], age, fade: 3, col: [r, g, b, 0.6] });
-    this.nails.fire(m, (hx - m.x) * k, (hy - m.y) * k, (hz - m.z) * k, d, L.tracer[2], L.nail, hit === 'wall', age, [r, g, b]);
+    const k = 1 / (d || 1);
+    this.glow.add({ mode: 2, p: [m.x, m.y, m.z], q: [hx, hy, hz], size: L.tracer[1], grow: L.tracer[0], len: L.tracer[2], frame: STREAK, life: (d + L.tracer[0]) / L.tracer[2], fade: 3, col: [r, g, b, 1] });
+    this.nails.fire(m, (hx - m.x) * k, (hy - m.y) * k, (hz - m.z) * k, d, L.tracer[2], L.nail, hit === 'wall', [r, g, b]);
     if (!hit || hit === 'rat') return;
     const delay = d / L.tracer[2];
     this.pending.push({ t: delay, gun, x: hx, y: hy, z: hz, dx, dy, dz, hit, n: normal });

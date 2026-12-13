@@ -320,8 +320,6 @@ body.touch .slot .si { width: 36px; height: 36px; }
 body.touch #btnFire { right: calc(var(--sr) + 18px); bottom: calc(var(--sb) + 58px); width: 92px; height: 92px; }
 body.touch #btnJump { right: calc(var(--sr) + 139px); bottom: calc(var(--sb) + 27px); width: 66px; height: 66px; }
 /* KICK sits just outside the ring, left of JUMP (no slot left on it), clear of the gun slots. */
-body.touch #btnKick { right: calc(var(--sr) + 218px); bottom: calc(var(--sb) + 24px); width: 58px; height: 58px; }
-#btnKick b { font-family: var(--display); font-size: 13px; letter-spacing: 0.04em; text-shadow: 0 1px 0 #000; pointer-events: none; }
 body.touch #poison { position: fixed; right: calc(var(--sr) + 90px); bottom: calc(var(--sb) + 177px); width: 58px; height: 58px; border-radius: 50%; }
 body.touch #spray { position: fixed; right: calc(var(--sr) + 15px); bottom: calc(var(--sb) + 189px); width: 58px; height: 58px; border-radius: 50%; }
 body.touch #ult { right: calc(var(--sr) + 141px); bottom: calc(var(--sb) + 116px); width: 62px; height: 62px; }
@@ -444,6 +442,22 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 .hcard.r1 { --rc: #3f8cff; } .hcard.r2 { --rc: #b45cff; } .hcard.r3 { --rc: #ffc23a; }
 .hcard img { width: 22px; height: 22px; object-fit: contain; image-rendering: pixelated; }
 @media (max-height: 500px) { .cls .cr, .cls .cu { display: none; } .cls img, .cls .ph { width: 64%; } #classes { margin: 0 0 8px; } }
+
+/* Death: letterbox bars slide in, then the title; the fade covers the cut to the results. */
+body.dying #hud, body.dying #hint { visibility: hidden; }
+#death { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
+#death .dBar { position: absolute; left: 0; right: 0; height: 12vh; background: #000; transition: transform 0.6s cubic-bezier(.2,.8,.2,1); }
+#death .dTop { top: 0; transform: translateY(-100%); }
+#death .dBot { bottom: 0; transform: translateY(100%); }
+#death.on .dBar { transform: none; }
+#death .dTitle { position: absolute; left: 0; right: 0; bottom: calc(12vh + 28px); text-align: center; font-family: var(--display); font-size: clamp(34px, 8vw, 72px); letter-spacing: 0.12em; color: #e8332a; text-shadow: 0 3px 0 #000, 0 0 24px rgba(232, 51, 42, 0.5); opacity: 0; transform: scale(1.15); transition: opacity 0.5s, transform 1.4s ease-out; }
+#death .dSub { position: absolute; left: 0; right: 0; bottom: calc(12vh + 8px); text-align: center; font-family: var(--display); font-size: 15px; letter-spacing: 0.08em; color: #e9e6dc; opacity: 0; transition: opacity 0.6s 0.3s; }
+#death.title .dTitle { opacity: 1; transform: none; }
+#death.title .dSub { opacity: 0.85; }
+#death .dSkip { position: absolute; right: 18px; bottom: calc(12vh - 30px); font-size: 12px; color: #9a968c; opacity: 0; transition: opacity 0.4s; }
+#death.skip .dSkip { opacity: 1; }
+#death .dFade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.8s; }
+#death.out .dFade { opacity: 1; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -489,13 +503,12 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <div id="stick"><div id="knob"></div></div>
     <button id="btnFire" class="tbtn"><img data-art="fire" alt=""><span>FIRE</span></button>
     <button id="btnJump" class="tbtn"><img data-art="jump" alt=""><span>JUMP</span></button>
-    <button id="btnKick" class="tbtn"><b>KICK</b></button>
   </div>
 </div>
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v53 · Dec 13, 4:12 PM</div>
+    <div id="ver">v54 · Dec 13, 6:32 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -544,6 +557,8 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <button id="pQuit" class="big ghost">Quit to menu</button>
   </div>
 </div>
+
+<div id="death" class="hidden"><i class="dBar dTop"></i><i class="dBar dBot"></i><div class="dTitle">OVERRUN</div><div id="dSub" class="dSub"></div><div class="dSkip">tap to skip</div><i class="dFade"></i></div>
 
 <div id="result" class="overlay hidden">
   <div class="panel small">
@@ -666,6 +681,7 @@ const GUN_UPS = [
 ];
 
 const GEAR_UPS = [
+  { id: 'health', name: 'Thick Overalls', desc: '+25 max health', base: 225, max: 4 },
   { id: 'cloud', name: 'Bigger Cloud', desc: '+2 studs exterminator spray radius', base: 300, max: 3 },
   { id: 'linger', name: 'Strong Formula', desc: 'Exterminator spray lasts +3 seconds', base: 300, max: 3 },
 ];
@@ -748,7 +764,7 @@ const POISON = { pack: 3, price: 150, carry: 9, start: 3, max: 3, range: 24, lur
 
 // What the gear upgrades give at their current levels.
 function gearStats(up) {
-  return { hp: 100, cloud: SPRAY.radius + 2 * (up.cloud || 0), linger: SPRAY.duration + 3 * (up.linger || 0) };
+  return { hp: 100 + 25 * (up.health || 0), cloud: SPRAY.radius + 2 * (up.cloud || 0), linger: SPRAY.duration + 3 * (up.linger || 0) };
 }
 
 // Surges: rats burst out of the nests nearest you (both sides when it can) instead of a steady drip. A surge is
@@ -1076,6 +1092,46 @@ function fit(parts, f) {
   return { parts, size, profile: profile(parts, size.z) };
 }
 
+// Packs a model's opaque parts into one part (one draw): each part's texture, or its flat colour, gets a cell of one
+// atlas, and a per-vertex `cell` attribute keeps its UVs, so repeat-wrapped UVs still tile inside their cell.
+const ATLAS_CELL = 256, ATLAS_PAD = 8;
+function atlasParts(parts) {
+  const fits = (p) => !p.mat.transparent && !p.mat.alphaTest && !p.mat.vertexColors && !p.geo.index && p.geo.attributes.uv && (!p.mat.map || p.mat.map.image);
+  const ok = parts.filter(fits);
+  if (ok.length < 2) return parts;
+  const CELL = ATLAS_CELL, PAD = ATLAS_PAD, box = CELL + PAD * 2, cols = Math.ceil(Math.sqrt(ok.length)), rows = Math.ceil(ok.length / cols);
+  const cv = document.createElement('canvas'); cv.width = cols * box; cv.height = rows * box;
+  const g = cv.getContext('2d'), geos = [];
+  ok.forEach((p, i) => {
+    const x = (i % cols) * box, y = Math.floor(i / cols) * box, im = p.mat.map?.image;
+    if (im) {
+      // Stretched once over the padding (so mip levels blur into its own colours), then exactly inside it.
+      g.drawImage(im, x, y, box, box); g.drawImage(im, x + PAD, y + PAD, CELL, CELL);
+      if (p.mat.color.getHex() !== 0xffffff) { g.globalCompositeOperation = 'multiply'; g.fillStyle = p.mat.color.getStyle(); g.fillRect(x, y, box, box); g.globalCompositeOperation = 'source-over'; }
+    } else { g.fillStyle = p.mat.color.getStyle(); g.fillRect(x, y, box, box); }
+    const n = p.geo.attributes.position.count, cell = new Float32Array(n * 4);
+    for (let v = 0; v < n; v++) cell.set([(x + PAD) / cv.width, (y + PAD) / cv.height, CELL / cv.width, CELL / cv.height], v * 4);
+    const geo = p.geo.clone(); geo.setAttribute('cell', new THREE.BufferAttribute(cell, 4));
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'cell'].includes(k)) geo.deleteAttribute(k);
+    geos.push(geo);
+  });
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 4;
+  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 cell;\nvarying vec4 vCell;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCell = cell;');
+    // textureGrad with the unwrapped UV's slope, so fract() doesn't pick a tiny mip along each wrap seam.
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vCell;').replace('#include <map_fragment>',
+      'diffuseColor *= textureGrad(map, vCell.xy + fract(vMapUv) * vCell.zw, dFdx(vMapUv) * vCell.zw, dFdy(vMapUv) * vCell.zw);');
+  };
+  mat.customProgramCacheKey = () => 'atlasParts';
+  const geo = mergeGeometries(geos);
+  geo.computeBoundingBox(); geo.computeBoundingSphere();
+  geo.userData.shared = true; mat.userData.shared = true;
+  return [{ geo, mat }, ...parts.filter((p) => !fits(p))];
+}
+
 // Top height in PROFILE_BINS slices front to back (-z to +z), so a car collides as hood, cabin and trunk.
 // Low-poly roofs are long triangles with no vertex mid-roof, so each slice clips the triangles, not the vertices.
 const PROFILE_BINS = 8;
@@ -1117,6 +1173,7 @@ async function loadModels() {
       const parts = bake((await parse(name)).scene);
       if (f.split) split(parts, f.split).forEach((p, i) => { kit[name + i] = fit(p, f); });
       else kit[name] = fit(parts, f);
+      if (kit[name]) kit[name].parts = atlasParts(kit[name].parts);
     }),
     parse('rat').then((g) => { kit.rat = ratKit(g); }),
     ...HELD_MODELS.map(async (name) => {
@@ -1173,11 +1230,25 @@ function persistSave(save) {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.fromEntries(PROFILE.map((k) => [k, save[k]])))); } catch {}
 }
 
+// ---- gpu.js ----
+// Frees what an object holds on the GPU (buffers, its own textures) but never its materials: disposing a material
+// deletes its compiled shader once nothing else uses it, and the next run (or the next King slam) stalls compiling it.
+function release(root) {
+  root.traverse((o) => {
+    if (o.isInstancedMesh) o.dispose();
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+    for (const m of [].concat(o.material || [])) {
+      if (m.userData.shared) continue;
+      for (const k of ['map', 'emissiveMap', 'alphaMap']) if (m[k] && !m[k].userData.shared) m[k].dispose();
+    }
+  });
+}
+
 // ---- streettex.js ----
 
 // The street's textures from nanobanana art: asphalt, sidewalk, brick facades with lit windows, the storefront
 // atlas, and the soft lamp glow.
-function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+function canvas(w, h, cpu = false) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', cpu ? { willReadFrequently: true } : undefined)]; }
 function tex(cv, repeat = true) {
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -1194,14 +1265,20 @@ function whenArt(keys, draw) {
   if (ims.every((i) => i.complete && i.naturalWidth)) draw(ims);
   else Promise.all(ims.map((i) => i.decode())).then(() => draw(ims), () => {});
 }
+// Street textures are made once and kept for every run (userData.shared: world.dispose leaves them), so a new street
+// re-uploads nothing.
+const KEPT = {};
 function artTex(key, repeat = true) {
-  const t = new THREE.Texture();
-  t.colorSpace = THREE.SRGBColorSpace;
+  if (KEPT[key]) return KEPT[key];
+  const t = KEPT[key] = new THREE.Texture();
+  t.colorSpace = THREE.SRGBColorSpace; t.userData.shared = true;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 8;
   whenArt([key], ([im]) => { t.image = im; t.needsUpdate = true; });
   return t;
 }
+// Every street image decoded (off the main thread), so the first street doesn't wait on them.
+const streetArtReady = () => Promise.all(Object.keys(UI_ART).filter((k) => k.startsWith('st_')).map((k) => stArt(k).decode().catch(() => {})));
 const asphaltTex = () => artTex('st_asphalt');
 const sidewalkTex = () => artTex('st_slab');
 
@@ -1215,15 +1292,22 @@ const STYLES = [
 ];
 const WIN = { w: 160, h: 288, lit: 4 };
 // Four bays by three floors (32 x 30 studs, 32 px a stud) of brick and windows, plus a glow map that lights about a
-// third of them. Which window goes where is picked now, from R, so the street stays the same for a seed.
-function facadeTex(st, R) {
-  const [c, g] = canvas(1024, 960), [gc, gg] = canvas(512, 480);
+// third of them. One per style, made once (a fixed pattern) and kept for every run. The canvases are CPU-backed so
+// uploading them doesn't read pixels back from the GPU.
+const FACADES = [];
+function facadeTex(si) {
+  if (FACADES[si]) return FACADES[si];
+  const st = STYLES[si];
+  let seed = 977 + si * 131;
+  const R = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const [c, g] = canvas(1024, 960, true), [gc, gg] = canvas(512, 480, true);
   const bays = [];
   for (let fy = 0; fy < 3; fy++) for (let bx = 0; bx < 4; bx++) {
     const lit = R() < 0.34;
     bays.push({ x: bx * 256 + 70, y: fy * 320 + 46, k: lit ? Math.floor(R() * WIN.lit) : WIN.lit + Math.floor(R() * 4), lit });
   }
   const map = tex(c), glow = tex(gc);
+  map.userData.shared = glow.userData.shared = true;
   whenArt([st.img, 'st_windows', 'st_windows_glow'], ([brick, win, winGlow]) => {
     const p = g.createPattern(brick, 'repeat');
     p.setTransform(new DOMMatrix().scale(0.5));
@@ -1239,7 +1323,7 @@ function facadeTex(st, R) {
     }
     map.needsUpdate = glow.needsUpdate = true;
   });
-  return { map, glow };
+  return (FACADES[si] = { map, glow });
 }
 // 16 storefronts in one 2 x 8 atlas, and a glow map of their lit signs and windows.
 function shopAtlas() {
@@ -1251,12 +1335,15 @@ const DECALS = { rows: 3, aspect: [1.46, 0.79, 1.03, 1.21, 0.72, 0.72, 0.72, 0.7
 const decalTex = () => artTex('st_decals', false);
 const brickTex = (key) => artTex(key);
 
+let RADIAL = null;
 function radialTex() {
+  if (RADIAL) return RADIAL;
   const [c, g] = canvas(64, 64);
   const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   grd.addColorStop(0, '#fff'); grd.addColorStop(0.35, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
-  return tex(c, false);
+  RADIAL = tex(c, false); RADIAL.userData.shared = true;
+  return RADIAL;
 }
 
 // ---- nav.js ----
@@ -1521,11 +1608,7 @@ function buildWorld(scene, spec, seed, kit) {
   }
   function dispose() {
     scene.remove(group);
-    group.traverse((o) => {
-      if (o.isInstancedMesh) o.dispose();
-      if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-      if (o.material && !o.material.userData.shared) { o.material.map?.dispose(); o.material.emissiveMap?.dispose(); o.material.dispose(); }
-    });
+    release(group);
   }
   const { gw, gd, hgt, blocked, cellOf, updateFlow, dist, dirX, dirZ } = nav;
   return { spec, W: c.WT, D, group, solids: c.solids, nests, lamps, spawn: c.spawn, gw, gd, hgt, blocked, cellOf, updateFlow, gatherPoint, dist, dirX, dirZ, dispose, rand: R, gates, openGate,
@@ -1712,7 +1795,7 @@ function buildings(c) {
   }
   for (let si = 0; si < STYLES.length; si++) {
     if (!facades[si].length) continue;
-    const t = facadeTex(STYLES[si], R);
+    const t = facadeTex(si);
     const m = new THREE.Mesh(mergeGeometries(facades[si]), new THREE.MeshLambertMaterial({ map: t.map, emissiveMap: t.glow, emissive: 0xffffff }));
     m.receiveShadow = true; group.add(m);
   }
@@ -3545,7 +3628,7 @@ class GunFX {
     this.decals = new Decals(scene, 400);
     this.casings = new Casings(scene, sfx);
     this.nails = new Nails(scene);
-    this.heat = 0; this.wispT = 0; this.pending = [];
+    this.heat = 0; this.wispT = 0; this.pending = []; this.boomHeat = 0;
     this.groundAt = () => 0; this.eye = null;
   }
 
@@ -3616,6 +3699,35 @@ class GunFX {
     } else if (e.hit === 'boss') this.blood(x, y, z, 1.8, 4);
   }
 
+  // An exploding nail: flash, fireball, sparks, flung grit, a dust skirt racing out along the ground, smoke and a scorch.
+  // Back-to-back blasts (Monsoon) thin each other out so a storm of them stays cheap.
+  explode(x, y, z) {
+    const k = 1 / (1 + this.boomHeat * 0.6), n = (c) => Math.max(1, Math.round(c * k)), r = Math.random, g = this.groundAt(x, z);
+    this.boomHeat += 1;
+    this.glow.add({ p: [x, y + 0.4, z], size: 4.2, grow: 5, frame: STAR, life: 0.11, fade: 2, col: [1, 0.85, 0.55, 1] });
+    this.glow.add({ p: [x, y + 0.5, z], size: 2.5, grow: 6, frame: GLOW, life: 0.28, col: [1, 0.55, 0.2, 0.9] });
+    for (let i = 0; i < n(7); i++) {
+      const a = r() * 6.28, u = 1.5 + r() * 2.5;
+      this.glow.add({ p: [x, y + 0.3 + r() * 0.4, z], v: [Math.cos(a) * u, 1.5 + r() * 2.5, Math.sin(a) * u], size: 0.8, grow: 2.6 + r() * 1.2, frame: SMOKE + ((r() * 4) | 0), life: 0.42 + r() * 0.25, fade: 2, drag: 5, spin: (r() - 0.5) * 3, col: [1, 0.45 + r() * 0.2, 0.12, 1] });
+    }
+    for (let i = 0; i < n(22); i++) {
+      const a = r() * 6.28, u = 7 + r() * 13, up = 2 + r() * 10;
+      this.glow.add({ mode: 1, p: [x, y + 0.3, z], v: [Math.cos(a) * u, up, Math.sin(a) * u], size: 0.045, len: 0.03, frame: GLOW, life: 0.3 + r() * 0.45, drag: 1.2, grav: 28, col: [1, 0.7 + r() * 0.2, 0.3, 1] });
+    }
+    for (let i = 0; i < n(10); i++) {
+      const a = r() * 6.28, u = 3 + r() * 6;
+      this.smoke.add({ mode: 1, p: [x, y + 0.2, z], v: [Math.cos(a) * u, 5 + r() * 7, Math.sin(a) * u], size: 0.07 + r() * 0.06, len: 0.02, frame: GLOW, life: 0.6 + r() * 0.4, grav: 30, col: [0.12, 0.1, 0.09, 1] });
+    }
+    for (let i = 0; i < n(12); i++) {
+      const a = (i / n(12)) * 6.28 + r() * 0.4, u = 9 + r() * 4;
+      this.smoke.add({ p: [x + Math.cos(a) * 0.4, g + 0.25, z + Math.sin(a) * 0.4], v: [Math.cos(a) * u, 0.4, Math.sin(a) * u], size: 0.4, grow: 1.6 + r() * 0.6, frame: SMOKE + ((r() * 4) | 0), life: 0.55 + r() * 0.25, fade: 1, drag: 6, col: [0.6, 0.55, 0.5, 0.55] });
+    }
+    for (let i = 0; i < n(7); i++) {
+      this.smoke.add({ p: [x + (r() - 0.5), y + 0.6 + r() * 0.6, z + (r() - 0.5)], v: [(r() - 0.5) * 1.2, 1.6 + r() * 1.2, (r() - 0.5) * 1.2], size: 1, grow: 3.4 + r() * 1.5, frame: SMOKE + ((r() * 4) | 0), life: 1.4 + r() * 0.8, fade: 1, drag: 1.5, grav: -0.6, spin: (r() - 0.5), col: [0.38, 0.36, 0.35, 0.6] });
+    }
+    this.holes.add(x, g + 0.03, z, 0, 1, 0, 2.4 + r() * 0.6, SCORCH, 25);
+  }
+
   // Where a rat (or the King) is hit: dark red mist and droplets flung out, stretched by their speed.
   blood(x, y, z, k = 1, drops = 0) {
     this.smoke.add({ p: [x, y, z], v: [0, 0.6, 0], size: 0.2 * k, grow: 1.3 * k, frame: SMOKE + ((Math.random() * 4) | 0), life: 0.5 + Math.random() * 0.3, fade: 1, drag: 3, col: [0.42, 0.03, 0.03, 0.75] });
@@ -3632,6 +3744,7 @@ class GunFX {
     }
     // A hot minigun barrel keeps smoking after you let go.
     this.heat = Math.max(0, this.heat - dt * 0.6);
+    this.boomHeat = Math.max(0, this.boomHeat - dt * 5);
     if (tip && this.heat > 0.3 && (this.wispT -= dt) <= 0) {
       this.wispT = 0.09 / Math.min(1, this.heat / 2);
       this.smoke.add({ p: [tip.x, tip.y, tip.z], v: [dir.x * 0.6, 1.2, dir.z * 0.6], size: 0.08, grow: 0.8, frame: SMOKE + 2 + ((Math.random() * 2) | 0), life: 1.4, fade: 1, drag: 1, grav: -1.2, spin: 1, col: [0.7, 0.7, 0.72, 0.22 * Math.min(1, this.heat / 2)] });
@@ -3848,12 +3961,17 @@ class Arsenal {
   blast(world, x, y, z) {
     const rats = this.rats;
     let n = 0;
+    // Rats it kills are thrown out from the blast, not away from you (main.js onKill reads blastAt).
+    this.blastAt = { x, z };
     rats.forEachNear(world, x, z, 2.6, (j) => {
       if (!rats.dead[j] && Math.hypot(rats.x[j] - x, rats.z[j] - z) < 2.6 && Math.abs(rats.y[j] - y) < 2.5 && this.strike(j)) n++;
     });
-    this.fx.burst(x, y + 0.3, z, 26, 1, 0.55, 0.15, 9, 12);
-    this.fx.burst(x, y + 0.3, z, 12, 0.25, 0.22, 0.2, 5, 6);
-    this.sfx.play('land', { vol: 0.65, rate: 0.55, x, z });
+    this.blastAt = null;
+    this.gfx.explode(x, y, z);
+    const loud = 1 / (1 + this.gfx.boomHeat * 0.3);
+    this.sfx.play('blast', { vol: 0.75 * loud, rate: 0.85 + Math.random() * 0.25, x, z });
+    this.sfx.play('land', { vol: 0.5 * loud, rate: 0.45, x, z });
+    this.onBlast?.(x, y, z);
     return n;
   }
 
@@ -3891,8 +4009,19 @@ class Sfx {
   }
 
   // iOS only lets audio start inside a touch, starts it suspended, and suspends it again after an app switch.
+  // The audio graph is built at load (suspended until a tap), so the first tap doesn't pay for it.
+  prepare() { if (!this.ctx) this.build(); }
+
   unlock() {
-    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
+    if (!this.ctx) this.build();
+    if (this.ctx && this.ctx.state !== 'running') {
+      // iPhones only start audio from inside a tap: resume and play a silent sample in it.
+      this.ctx.resume().catch(() => {});
+      const s = this.ctx.createBufferSource(); s.buffer = this.ctx.createBuffer(1, 1, 22050); s.connect(this.ctx.destination); s.start();
+    }
+  }
+
+  build() {
     try {
       // Play through the iPhone's silent switch, like a game rather than a ringtone.
       if (navigator.audioSession) navigator.audioSession.type = 'playback';
@@ -4671,8 +4800,9 @@ class WaveBody {
       idx.push(a, b, a + 1, b, b + 1, a + 1);
     }
     this.geo = new THREE.BufferGeometry();
-    this.pos = new Float32Array(n * 3); this.uv = new Float32Array(n * 2);
+    this.pos = new Float32Array(n * 3); this.uv = new Float32Array(n * 2); this.nrm = new Float32Array(n * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2));
     this.geo.setIndex(idx);
     this.tex = ratPileTexture();
@@ -4712,8 +4842,19 @@ class WaveBody {
         this.pos[q + 2] = (p.v + lip) * Dp * (0.5 + 0.5 * taper);
       }
     }
+    // Normals straight from the grid (across x along), as computeVertexNormals would wind them, without its per-triangle pass.
+    const P = this.pos, N = this.nrm;
+    for (let i = 0; i < ACROSS; i++) {
+      const i0 = Math.max(0, i - 1) * ALONG, i1 = Math.min(ACROSS - 1, i + 1) * ALONG;
+      for (let j = 0; j < ALONG; j++) {
+        const a = (i0 + j) * 3, b = (i1 + j) * 3, c = (i * ALONG + Math.max(0, j - 1)) * 3, d = (i * ALONG + Math.min(ALONG - 1, j + 1)) * 3;
+        const ix = P[b] - P[a], iy = P[b + 1] - P[a + 1], iz = P[b + 2] - P[a + 2], jx = P[d] - P[c], jy = P[d + 1] - P[c + 1], jz = P[d + 2] - P[c + 2];
+        const nx = iy * jz - iz * jy, ny = iz * jx - ix * jz, nz = ix * jy - iy * jx, l = Math.hypot(nx, ny, nz) || 1, q = (i * ALONG + j) * 3;
+        N[q] = nx / l; N[q + 1] = ny / l; N[q + 2] = nz / l;
+      }
+    }
     this.geo.attributes.position.needsUpdate = true;
-    this.geo.computeVertexNormals();
+    this.geo.attributes.normal.needsUpdate = true;
     this.tex.offset.y -= dt * (charging ? 0.6 + w.speed * 0.06 : 0.45);
     this.mesh.position.set(w.cx, 0, w.cz);
     this.mesh.rotation.y = Math.atan2(w.dx, w.dz);
@@ -4922,7 +5063,7 @@ class Poison {
 
   remove(b) {
     this.scene.remove(b.g, b.ring, b.scent);
-    b.pellets.dispose(); b.ring.material.dispose(); b.scent.material.dispose();
+    b.pellets.dispose();
     this.baits.splice(this.baits.indexOf(b), 1);
   }
 
@@ -5232,6 +5373,9 @@ function createShop(save, onChange, guns) {
 const LAMP_LIGHTS = 3, LAMP_POWER = 70, TORCH_POWER = 55;
 // Muzzle light per gun: power and how long it lasts.
 const FLASH = { nail: [32, 0.05], scatter: [110, 0.09], mini: [42, 0.045] };
+// The moon's shadow camera axes (it looks from (-60, 110, 45) toward its target, up +y).
+const MOON_D = new THREE.Vector3(-60, 110, 45).normalize();
+const SX = new THREE.Vector3(0, 1, 0).cross(MOON_D).normalize(), SY = MOON_D.clone().cross(SX);
 
 class Night {
   constructor(scene, touch) {
@@ -5259,9 +5403,16 @@ class Night {
 
   muzzle(tip, gun, hex = 0xffc06a) { this.flash.position.copy(tip); this.flash.color.setHex(hex); [this.flashP, this.flashT] = FLASH[gun]; this.flashP *= 0.75 + Math.random() * 0.5; }
 
+  // An exploding nail lights the street for a moment.
+  boom(x, y, z) { this.flash.position.set(x, y + 1.2, z); this.flash.color.setHex(0xff9a40); this.flashP = Math.max(this.flashT > 0 ? this.flashP : 0, 140); this.flashT = 0.1; }
+
   update(dt, world, pos, eye, aim) {
-    this.moon.position.set(pos.x - 60, 110, pos.z + 45);
-    this.moon.target.position.set(pos.x, 0, pos.z);
+    // The shadow box follows you in whole shadow-map texels, so the street's shadows don't crawl as you walk.
+    const t = 140 / this.moon.shadow.mapSize.x, a = pos.x * SX.x + pos.z * SX.z, b = pos.x * SY.x + pos.y * SY.y + pos.z * SY.z;
+    const da = Math.round(a / t) * t - a, db = Math.round(b / t) * t - b;
+    const x = pos.x + da * SX.x + db * SY.x, y = pos.y + db * SY.y, z = pos.z + da * SX.z + db * SY.z;
+    this.moon.position.set(x - 60, y + 110, z + 45);
+    this.moon.target.position.set(x, y, z);
     // The nearest lamps get the real lights; a light handed to a new lamp fades up instead of popping on.
     const near = world.lamps.filter((l) => world.lit[l.area]).map((l) => [l, (l.x - pos.x) ** 2 + (l.z - pos.z) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, LAMP_LIGHTS).map((e) => e[0]);
     for (const light of this.lamps) {
@@ -5435,6 +5586,8 @@ class RatKing {
     this.scene = scene; this.fx = fx; this.sfx = sfx; this.hooks = hooks;
     this.root = new THREE.Group();
     this.root.visible = false;
+    // 359 bones: hidden, the King's tree is skipped by the per-frame matrix update.
+    this.root.matrixWorldAutoUpdate = false;
     scene.add(this.root);
     const model = gltf.scene;
     model.scale.setScalar(KING.scale);
@@ -5466,7 +5619,7 @@ class RatKing {
       if (ONCE.includes(clip.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
       this.actions[clip.name] = a;
     }
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 72), new THREE.MeshBasicMaterial({ color: 0xe8d6a8, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 72), new THREE.MeshBasicMaterial({ color: 0xe8d6a8, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     ring.rotation.x = -Math.PI / 2;
     this.ringProto = ring;
     this.waves = [];
@@ -5480,7 +5633,7 @@ class RatKing {
     this.phase = 1; this.tempo = 1; this.cd = 2; this.screechCd = KING.screechEvery * 0.6;
     this.flash = 0; this.flinch = 0; this.hitDone = false; this.dir = 0; this.waveN = 0;
     this.alive = true; this.loose = null;
-    this.root.visible = true;
+    this.root.visible = true; this.root.matrixWorldAutoUpdate = true;
     if (this.crown && this.crown.parent !== this.crownHome.parent) {
       const h = this.crownHome;
       h.parent.add(this.crown); this.crown.position.copy(h.p); this.crown.quaternion.copy(h.q); this.crown.scale.copy(h.s);
@@ -5493,8 +5646,8 @@ class RatKing {
   }
 
   remove() {
-    this.alive = false; this.state = 'gone'; this.root.visible = false;
-    for (const w of this.waves) { this.scene.remove(w.mesh); w.mesh.material.dispose(); }
+    this.alive = false; this.state = 'gone'; this.root.visible = false; this.root.matrixWorldAutoUpdate = false;
+    for (const w of this.waves) this.scene.remove(w.mesh);
     this.waves.length = 0;
     if (this.loose) { this.scene.remove(this.crown); this.loose = null; }
   }
@@ -5754,7 +5907,7 @@ class RatKing {
       const pd = Math.hypot(p.x - w.x, p.z - w.z);
       if (!w.hit && Math.abs(pd - w.r) < 1.4 && player.grounded) { w.hit = true; this.hooks.hurt(KING.slam, p.x - w.x, p.z - w.z, 34); }
       if (Math.random() < dt * 30) { const a = Math.random() * 6.28; this.fx.burst(w.x + Math.cos(a) * w.r, 0.3, w.z + Math.sin(a) * w.r, 2, 0.4, 0.36, 0.3, 4, 30); }
-      if (w.r > KING.waveReach) { this.scene.remove(w.mesh); w.mesh.material.dispose(); this.waves.splice(i, 1); }
+      if (w.r > KING.waveReach) { this.scene.remove(w.mesh); this.waves.splice(i, 1); }
     }
   }
 
@@ -7091,9 +7244,9 @@ class Ults {
     this.flames = specials.flames;
     this.charge = 0;
     // A flat ring on the street (Inferno, Drop the Bass) and a dome (Sanctuary), reused each time.
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     this.ring.rotation.x = -Math.PI / 2; this.ring.visible = false;
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2ee6c0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2ee6c0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     this.dome.visible = false;
     scene.add(this.ring, this.dome);
     this.reset();
@@ -7252,7 +7405,7 @@ class Souls {
     this.ring.rotation.x = -Math.PI / 2;
     // A faint pillar of soul light over the altar, so Side Street's dead end reads from the main street.
     const beam = add(this.altar, new THREE.CylinderGeometry(0.7, 1.2, 46, 16, 1, true), glow(BLUE, 0.09), 0, 23, 0);
-    beam.material.side = THREE.DoubleSide;
+    beam.material.side = THREE.DoubleSide; beam.material.forceSinglePass = true;
     // A soul cage: a glowing grate, the ring it reaps inside and a pillar of light seen from across the street.
     this.cage = new THREE.Group(); this.cage.visible = false; scene.add(this.cage);
     const iron = new THREE.MeshLambertMaterial({ color: 0x23262b });
@@ -7701,7 +7854,7 @@ class Input {
     $('btnPause').addEventListener('click', a.togglePause);
     $('btnShop').addEventListener('click', (e) => { e.stopPropagation(); a.openShop(); });
     tap('spray', a.spray); tap('poison', a.poison); tap('btnSkip', a.skip); tap('btnAuto', a.toggleAuto);
-    tap('ult', a.ult); tap('altar', a.altar); tap('act', a.altar); tap('btnKick', a.kick);
+    tap('ult', a.ult); tap('altar', a.altar); tap('act', a.altar);
   }
 }
 
@@ -7972,7 +8125,7 @@ class Powerups {
     this.coin = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.16, 28), [rim, this.faceMat, this.faceMat]);
     this.coin.rotation.x = Math.PI / 2;
     this.spin = new THREE.Group(); this.spin.add(this.coin); this.group.add(this.spin);
-    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, blending: add, depthWrite: false, side: THREE.DoubleSide });
+    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, blending: add, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.8, 40, 16, 1, true), this.beamMat);
     this.beam.position.y = 19; this.group.add(this.beam);
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tokenGlow(), color: 0xffffff, blending: add, depthWrite: false, transparent: true }));
@@ -8132,18 +8285,16 @@ class Gates {
       obj.position.set((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2);
       if (g.along === 'z') obj.rotation.y = Math.PI / 2;
       const tex = this.link.clone(); tex.repeat.set(len / 1.4, h / 1.4); tex.needsUpdate = true;
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, h), new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide }));
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, h), new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.3, side: THREE.DoubleSide }));
       mesh.position.y = h / 2; obj.add(mesh);
-      for (let s = -len / 2; s <= len / 2 + 0.01; s += len / Math.max(1, Math.round(len / 6))) {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, h + 0.4, 0.3), this.post); p.position.set(s, (h + 0.4) / 2, 0); obj.add(p);
-      }
-      for (const y of [h, 0.3]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.18), this.post); rail.position.y = y; obj.add(rail); }
+      // Posts and rails are one mesh, and both signs another: two draws, not one per piece.
+      const steel = [];
+      for (let s = -len / 2; s <= len / 2 + 0.01; s += len / Math.max(1, Math.round(len / 6))) steel.push(new THREE.BoxGeometry(0.3, h + 0.4, 0.3).translate(s, (h + 0.4) / 2, 0));
+      for (const y of [h, 0.3]) steel.push(new THREE.BoxGeometry(len, 0.18, 0.18).translate(0, y, 0));
+      obj.add(new THREE.Mesh(mergeGeometries(steel), this.post));
       // Signs on both faces, at eye height in the middle of the fence.
-      const sign = new THREE.MeshBasicMaterial({ map: signTexture(g.name, g.price) });
-      for (const side of [1, -1]) {
-        const s = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 2.0), sign);
-        s.position.set(0, 4.6, side * 0.2); if (side < 0) s.rotation.y = Math.PI; obj.add(s);
-      }
+      const faces = [1, -1].map((side) => { const f = new THREE.PlaneGeometry(5.4, 2.0); if (side < 0) f.rotateY(Math.PI); return f.translate(0, 4.6, side * 0.2); });
+      obj.add(new THREE.Mesh(mergeGeometries(faces), new THREE.MeshBasicMaterial({ map: signTexture(g.name, g.price) })));
       this.group.add(obj);
       this.list.push({ g, obj, x: obj.position.x, sinkT: 0 });
       if (openAll) { world.openGate(g); obj.visible = false; }
@@ -8153,7 +8304,7 @@ class Gates {
   dispose() {
     for (const e of this.list) {
       this.group.remove(e.obj);
-      e.obj.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== this.post) { o.material.map?.dispose(); o.material.dispose(); } } });
+      release(e.obj);
     }
     this.list = []; this.sinking = []; this.waking = [];
   }
@@ -8205,6 +8356,18 @@ class Gates {
 
 const CW = 1.4, CL = 2.8, CH = 1.3, CURB_Y = 0.5;
 // Each gun the crate can hand out: the held model it shows, painted toward the gun's colour (shop guns unpainted).
+// A display gun as one atlas mesh plus its glowing (unlit) bits, so the floating gun is a couple of draws, not dozens.
+function flatten(src) {
+  const out = new THREE.Group(); out.position.copy(src.position); out.rotation.copy(src.rotation);
+  src.position.set(0, 0, 0); src.rotation.set(0, 0, 0); src.scale.setScalar(1); src.updateMatrixWorld(true);
+  const hidden = []; src.traverse((o) => { if (!o.visible && o !== src) hidden.push(o); });
+  for (const o of hidden) o.parent?.remove(o);
+  const lit = [];
+  src.traverse((o) => { if (o.isMesh && o.material.isMeshBasicMaterial) lit.push(o); });
+  for (const o of lit) { const m = new THREE.Mesh(o.geometry, o.material); o.matrixWorld.decompose(m.position, m.quaternion, m.scale); out.add(m); o.parent.remove(o); }
+  for (const p of atlasParts(bake(src))) out.add(new THREE.Mesh(p.geo, p.mat));
+  return out;
+}
 const CRATE_SHOWS = { scatter: ['shotgun'], mini: ['minigun'], rail: ['nailgun', 0xff4a6a, 2.2], rattler: ['nailgun', 0xb06aff], hot: ['shotgun', 0xff6a1a], sprinkler: ['minigun', 0x5affc8] };
 // Shown in the crate's reel are only guns your career rank has unlocked (config GUNS `rank`).
 
@@ -8249,7 +8412,7 @@ class Crate {
     const lid = new THREE.Mesh(new THREE.BoxGeometry(CW + 0.08, 0.15, CL + 0.08), [dark, dark, top, dark, dark, dark]);
     lid.position.set(CW / 2, 0.075, 0); this.hinge.add(lid);
     const add = THREE.AdditiveBlending;
-    this.beamMat = new THREE.MeshBasicMaterial({ color: 0x5ad8ff, transparent: true, opacity: 0.16, blending: add, depthWrite: false, side: THREE.DoubleSide });
+    this.beamMat = new THREE.MeshBasicMaterial({ color: 0x5ad8ff, transparent: true, opacity: 0.16, blending: add, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.1, 36, 16, 1, true), this.beamMat);
     beam.position.y = 18; this.root.add(beam);
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: crateGlow(), color: 0x5ad8ff, blending: add, depthWrite: false, transparent: true, opacity: 0.8 }));
@@ -8257,7 +8420,7 @@ class Crate {
     // One display model per gun it can give, floating over the open crate.
     this.show = {};
     for (const [id, [model, tint, long]] of Object.entries(CRATE_SHOWS)) {
-      const g = tint ? crateGun(guns, id, tint) : guns[model].clone();
+      const g = flatten(tint ? crateGun(guns, id, tint) : guns[model].clone());
       g.scale.set(2.4, 2.4, 2.4 * (long ? 1.4 : 1)); g.visible = false;
       this.root.add(g); this.show[id] = g;
     }
@@ -8471,14 +8634,20 @@ function addModel(parent, part) {
 }
 // A held gun copied onto a station, side on along x, its longest side `len`, sitting on y 0. Marked so dispose()
 // leaves the viewmodel's shared meshes alone.
+// Each gun is baked once into a single atlas-textured part (one draw instead of one per part), then shared.
+const BAKED = new WeakMap();
 function propGun(src, len) {
-  const o = src.clone(); o.visible = true; o.position.set(0, 0, 0); o.rotation.set(0, Math.PI / 2, 0); o.scale.setScalar(1);
-  o.updateMatrixWorld(true);
-  let box = new THREE.Box3().setFromObject(o);
-  o.scale.setScalar(len / Math.max(...box.getSize(new THREE.Vector3()).toArray()));
-  o.updateMatrixWorld(true); box = new THREE.Box3().setFromObject(o);
-  const c = box.getCenter(new THREE.Vector3());
-  o.position.set(-c.x, -box.min.y, -c.z); o.userData.keep = true;
+  if (!BAKED.has(src)) {
+    const o = src.clone(); o.visible = true; o.position.set(0, 0, 0); o.rotation.set(0, Math.PI / 2, 0); o.scale.setScalar(1);
+    const hidden = []; o.traverse((m) => { if (!m.visible && m !== o) hidden.push(m); });
+    for (const m of hidden) m.parent?.remove(m);
+    BAKED.set(src, atlasParts(bake(o)));
+  }
+  const parts = BAKED.get(src), box = new THREE.Box3();
+  for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
+  const o = new THREE.Group(), k = len / Math.max(...box.getSize(new THREE.Vector3()).toArray()), c = box.getCenter(new THREE.Vector3());
+  for (const p of parts) { p.geo.userData.shared = p.mat.userData.shared = true; o.add(new THREE.Mesh(p.geo, p.mat)); }
+  o.scale.setScalar(k); o.position.set(-c.x * k, -box.min.y * k, -c.z * k);
   const holder = new THREE.Group(); holder.add(o);
   return holder;
 }
@@ -8533,16 +8702,8 @@ class Stations {
 
   dispose() {
     this.scene.remove(this.group);
-    const free = (o) => {
-      if (o.userData.keep) return;
-      if (o.isInstancedMesh) o.dispose();
-      if (o.isMesh && !o.geometry.userData.shared) {
-        o.geometry.dispose();
-        if (o.material.map && o.material.map !== this.glowTex) o.material.map.dispose();
-        o.material.dispose?.();
-      }
-      o.children.forEach(free);
-    };
+    // Prop guns are copies sharing the viewmodel's meshes: leave those alone.
+    const free = (o) => { if (o.userData.keep) return; if (o.isMesh) release({ traverse: (f) => f(o) }); o.children.forEach(free); };
     free(this.group);
     this.group = new THREE.Group(); this.scene.add(this.group);
   }
@@ -8557,7 +8718,8 @@ class Stations {
     this.van = this.buildVan(s.van);
     this.cooler = this.buildCooler(s.bodega);
     this.bench = this.buildBench(s.bench);
-    this.group.updateMatrixWorld(true);
+    // Nothing here moves but the bench's wheel and gun (update() refreshes the bench while it works).
+    this.group.updateMatrixWorld(true); this.group.matrixWorldAutoUpdate = false;
     for (const area in this.lit) this.power(area, world.lit[area] ? 1 : 0);
   }
 
@@ -8622,12 +8784,12 @@ class Stations {
     const g = new THREE.Group(); g.position.set(spot.x, spot.y, spot.z); g.rotation.y = Math.PI / 2; this.group.add(g);
     const span = PERKS.list.length * fw, frame = lam(0x2a2d32);
     const bottle = new THREE.CylinderGeometry(0.12, 0.14, 0.62, 8), cap = new THREE.CylinderGeometry(0.06, 0.08, 0.16, 6);
-    const y0 = H * FR.lo, y1 = H * FR.hi, hw = H * FR.halfW, per = 6, rows = 2;
+    const y0 = H * FR.lo, y1 = H * FR.hi, hw = H * FR.halfW, per = 6, rows = 2, fridges = [];
     const doors = PERKS.list.map((perk, i) => {
       const lx = -span / 2 + fw * (i + 0.5), col = new THREE.Color(perk.color);
       // The fridge in its own space: x out through the glass, z across the door.
       const f = new THREE.Group(); f.position.set(lx, 0, fd / 2 + 0.02); f.rotation.y = -Math.PI / 2; g.add(f);
-      addModel(f, F);
+      f.updateMatrix(); fridges.push(f.matrix.clone());
       const back = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, y1 - y0), this.light('north', new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.45) })));
       back.position.set(H * FR.back + 0.04, (y0 + y1) / 2, 0); back.rotation.y = Math.PI / 2; f.add(back);
       const n = FR.shelves.length * rows * per;
@@ -8660,6 +8822,12 @@ class Stations {
       draw(false);
       return { perk, lx, bottles: [bodies, caps], back, draw, sold: false };
     });
+    // The fridges are one model four times over: one instanced draw per part.
+    for (const p of F.parts) {
+      const im = new THREE.InstancedMesh(p.geo, p.mat, fridges.length);
+      fridges.forEach((m, i) => im.setMatrixAt(i, m));
+      im.castShadow = im.receiveShadow = true; g.add(im);
+    }
     addBox(g, span + 0.3, 3.2, 0.14, frame, 0, H + 1.55, fd);
     // The bodega's neon on the board over the labels.
     const neon = sign(g, 8.4, 2.1, 90, (c, w, h) => {
@@ -8744,6 +8912,7 @@ class Stations {
     this.wheel.rotation.x += dt * 60;
     if (b.gun) b.gun.position.y = b.gunAt.y + (Math.random() < 0.3 ? 0.02 : 0);
     if (b.t <= 0 && b.gun) { b.g.remove(b.gun); b.gun = null; }
+    b.g.updateMatrixWorld(true);
     if ((this.grindT -= dt) <= 0) { this.grindT = 0.85; this.sfx.grind(b.sparks.x, b.sparks.z); }
     // Hot streaks off the wheel (gfx: the gunfire spark particles), with a flare at the wheel.
     const glowFx = this.gfx.glow, p = b.sparks;
@@ -9013,6 +9182,9 @@ const career = new Career(save);
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !touch, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.25 : 1.5));
 renderer.shadowMap.enabled = true;
+// Phones redraw the moon's shadows every other frame (tick sets needsUpdate); the shadow pass is a second draw of the street.
+renderer.shadowMap.autoUpdate = false;
+let frameN = 0;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
 const night = new Night(scene, touch);
@@ -9061,6 +9233,16 @@ const surges = new SurgeDirector(rats, fx, sfx, waves, spawnNear);
 const waveBody = new WaveBody(scene);
 const player = new Player(scene);
 const view = new FirstPersonCamera(camera);
+// In first person your own body is only its shadow: it lives on layer 1, which the camera turns on just for the
+// shadow pass (three tests camera.layers there too). The death cinematic shows it.
+const SELF = 1;
+let showSelf = false;
+player.rig.root.traverse((o) => o.layers.set(SELF));
+scene.onBeforeRender = () => { camera.layers.set(0); if (showSelf) camera.layers.enable(SELF); };
+{
+  const sh = night.moon.shadow, upd = sh.updateMatrices.bind(sh);
+  sh.updateMatrices = (light) => { camera.layers.enable(SELF); upd(light); };
+}
 const vm = new Viewmodel(kit.guns);
 const crate = new Crate(scene, sfx, fx, kit.guns);
 // A crate gun replaces the one you had from the crate; a shop gun from it is just yours (no need to buy it).
@@ -9074,6 +9256,7 @@ crate.onTake = (id) => {
 crate.onRoll = () => { run.crates++; };
 crate.onSteal = () => { save.money += CRATE.price; hud.toast('A RAT RAN OFF WITH THE CRATE!'); };
 const gfx = new GunFX(scene, vm.scene, sfx);
+arsenal.onBlast = (x, y, z) => { night.boom(x, y, z); view.shake = Math.max(view.shake, 1.1 * Math.max(0, 1 - Math.hypot(x - player.pos.x, z - player.pos.z) / 28)); };
 gfx.groundAt = fx.groundAt; gfx.eye = view.eye; fx.gore = gfx; arsenal.gfx = gfx; stations.gfx = gfx;
 const biter = new BiterDirector(scene, rats, sfx, gfx, kit.rat, spawnFar);
 const onyou = new OnYou(vm.root, kit.rat, $('dmg'), $('claw'), $('btnJump'), $('gnaw'));
@@ -9098,10 +9281,10 @@ const tip = new THREE.Vector3();
 const earn = (n) => { if (powers.cash) n *= 2; run.earned += n; save.money += n; tally.add(n); };
 rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
   // Shot rats fling away from you; poisoned ones just keel over in a green puff.
-  const kx = x - player.pos.x, kz = z - player.pos.z, kl = Math.hypot(kx, kz) || 1, sick = cause === 'poison', nuked = cause === 'nuke';
+  const from = arsenal.blastAt || player.pos, kx = x - from.x, kz = z - from.z, kl = Math.hypot(kx, kz) || 1, sick = cause === 'poison', nuked = cause === 'nuke';
   // Rats the King tramples or slams are his, not yours: no pay, no streak.
   if (cause === 'king') { fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, 1.4); sfx.ratDeath(x, z); return; }
-  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, (gold ? 1.6 : sick ? 0.12 : cause === 'fling' || nuked ? 2.6 : cause === 'kick' ? BOOT.fling : arsenal.fling) * (rats.air ? 1.6 : 1));
+  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, (gold ? 1.6 : sick ? 0.12 : cause === 'fling' || nuked || arsenal.blastAt ? 2.6 : cause === 'kick' ? BOOT.fling : arsenal.fling) * (rats.air ? 1.6 : 1));
   if (run) cp.kill(x, y, z, gold, kind, player.pos);
   if (sick || nuked) {
     if (sick) fx.burst(x, y + 0.3, z, 6, 0.25, 1, 0.6, 2.5, -1);
@@ -9228,8 +9411,11 @@ function spawnFar(state) {
 }
 
 // kind: 'survival', or 'stress' (1,000 rats that can't kill you, for measuring performance).
+let startWhenWarm = null, warming = true;
 function startRun(kind) {
   sfx.unlock();
+  // A tap on Play during the warm-up starts the run the moment it ends.
+  if (warming) { startWhenWarm = kind; return; }
   freshKit(save, kind === 'stress'); shop.reset(); hud.chimed = null;
   if (world) world.dispose();
   const spec = kind === 'survival' ? SURVIVAL : STRESS;
@@ -9265,8 +9451,54 @@ function startRun(kind) {
 }
 
 // Survival only ends one way: overrun. (The stress test can't kill you.)
+// Death, in real time: you drop to the street, then a cut to a crane shot rising over your body as the rats pile
+// on; letterbox and a title, then black and the results. Any click or key skips once DIE.skip has passed.
+const DIE = { fall: 0.6, hold: 0.45, crane: 3.4, fade: 0.8, skip: 1.5 };
+const dieEnd = DIE.fall + DIE.hold + DIE.crane;
+let dieT = 0, dieYaw = 0;
+const dieAt = new THREE.Vector3();
+function startDying() {
+  mode = 'dying'; dieT = 0; dieYaw = view.yaw; view.aiming = false;
+  onyou.clear();
+  sfx.play('grunt', { vol: 0.9, rate: 0.8 }); sfx.play('thud', { vol: 0.9, rate: 0.7, delay: DIE.fall });
+  $('dSub').textContent = `ROUND ${run.wave} · ${run.kills} RATS`;
+  const d = $('death'); d.className = '';
+  setTimeout(() => d.classList.add('on'), 30);
+}
+function skipDeath() { if (mode === 'dying' && dieT > DIE.skip && dieT < dieEnd) dieT = dieEnd; }
+addEventListener('pointerdown', skipDeath); addEventListener('keydown', skipDeath);
+function dying(dt, time) {
+  dieT += dt;
+  rats.update(dt, world, player, time);
+  if (king && king.active) king.update(dt, world, player, time);
+  const p = player.pos, fwdX = -Math.sin(dieYaw), fwdZ = -Math.cos(dieYaw), r = player.rig.root, d = $('death');
+  const fall = Math.min(1, dieT / DIE.fall), f = fall * fall;
+  // You go over backwards: the body tips about its feet, the eye follows the head down.
+  r.rotation.order = 'YXZ'; r.rotation.x = f * Math.PI / 2; r.position.y = p.y + 0.5 * f;
+  const cut = dieT > DIE.fall + DIE.hold;
+  showSelf = cut;
+  if (!cut) {
+    const a = f * Math.PI / 2, back = 4.3 * Math.sin(a);
+    camera.position.set(p.x - fwdX * back, p.y + 0.7 + 3.8 * Math.cos(a), p.z - fwdZ * back);
+    camera.rotation.set(f * 1.25, dieYaw, f * 0.5, 'YXZ');
+  } else {
+    // Crane: from just over the body up and back, turning a little, always looking at its chest.
+    const k = Math.min(1, (dieT - DIE.fall - DIE.hold) / DIE.crane), e = 1 - (1 - k) ** 3;
+    dieAt.set(p.x - fwdX * 2, p.y + 0.6, p.z - fwdZ * 2);
+    const ang = dieYaw + 0.5 + 0.6 * e, dist = 2.2 + 4.5 * e;
+    camera.position.set(dieAt.x + Math.sin(ang) * dist, dieAt.y + 2.4 + 13 * e, dieAt.z + Math.cos(ang) * dist);
+    camera.lookAt(dieAt);
+    if (!d.classList.contains('title')) d.classList.add('title', 'skip');
+  }
+  if (dieT > DIE.skip && !d.classList.contains('skip')) d.classList.add('skip');
+  if (dieT >= dieEnd && !d.classList.contains('out')) d.classList.add('out');
+  if (dieT >= dieEnd + DIE.fade) endRun();
+}
+
 function endRun() {
-  if (mode !== 'play') return;
+  if (mode !== 'play' && mode !== 'dying') return;
+  $('death').className = 'hidden'; showSelf = false;
+  const r = player.rig.root; r.rotation.x = 0;
   mode = 'result';
   onyou.clear();
   input.unlockMouse();
@@ -9798,7 +10030,7 @@ function play(dt, time) {
   if (bonus && run.kind !== 'stress') earn(bonus);
   streak.update(dt);
   if (player.hp <= 0 && perks.has('wind')) secondWind();
-  if (player.hp <= 0) endRun();
+  if (player.hp <= 0) startDying();
 }
 
 // What the HUD reads each frame; the fixed references are set once, the rest just before each draw.
@@ -9811,20 +10043,25 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 function tick(dt, time) {
+  if (warming) return;
   renderer.info.reset();
-  if ((mode === 'play') !== sfx.active) sfx.setActive(mode === 'play');
+  const live = mode === 'play' || mode === 'dying';
+  if (live !== sfx.active) sfx.setActive(live);
   if (sfx.ctx) { music.attach(sfx.ctx, sfx.master); music.update(dt, mode, mode === 'menu' || mode === 'result' || waves.resting); }
   const inRun = mode === 'play' || mode === 'paused' || mode === 'shop' || mode === 'cards';
   setClass(document.body, 'inrun', inRun);
+  setClass(document.body, 'dying', mode === 'dying');
   if (world && mode === 'play' && !upright()) play(dt, time);
   if (world) {
-    fx.update(mode === 'play' ? dt : 0);
-    gfx.update(mode === 'play' ? dt : 0, vm.look === 'mini' ? tip : null, shotDir);
-    waveBody.update(mode === 'play' ? dt : 0, waves.w);
+    fx.update(live ? dt : 0);
+    gfx.update(live ? dt : 0, vm.look === 'mini' ? tip : null, shotDir);
+    waveBody.update(live ? dt : 0, waves.w);
     if (mode !== 'play') view.update(player.pos, dt);
     if (mode !== 'paused') player.animate(mode === 'play' ? 0 : dt, mode === 'play');
-    night.update(mode === 'play' ? dt : 0, world, player.pos, view.eye, aimer.point);
+    if (mode === 'dying') dying(dt, time);
+    night.update(live ? dt : 0, world, player.pos, view.eye, aimer.point);
     if (mode !== 'cards' || performance.now() - cardsAt < 500) {
+      renderer.shadowMap.needsUpdate = !touch || (frameN++ & 1) === 0;
       renderer.clear();
       renderer.render(scene, camera);
       if (inRun) { renderer.clearDepth(); renderer.render(vm.scene, camera); }
@@ -9835,14 +10072,49 @@ function tick(dt, time) {
       hud.update(dt, h);
     }
   } else {
+    renderer.shadowMap.needsUpdate = true;
     renderer.clear();
     renderer.render(scene, camera);
   }
 }
 requestAnimationFrame(frame);
 
+// Behind the menu: a throwaway street with every station, so each shader the game uses is compiled (in the
+// background where the browser can) and every street texture uploaded before the first run. Nothing compiled is
+// freed later (gpu.js), so no run start or first effect stalls on it.
+(async () => {
+  const t0 = performance.now();
+  try {
+    await streetArtReady();
+    const w = buildWorld(scene, SURVIVAL, 1, kit);
+    gates.build(w, false); stations.build(w, true); seals.build(w, true); crate.reset(w, true);
+    for (const g of GUNS) vm.setMk(g.id, 0);
+    // Things that are only made mid-run: a poison tray and one seal of each kind.
+    poison.throw(0, 0, 0, w.spawn.x, 0, w.spawn.z);
+    const kinds = new Set();
+    for (const n of w.nests) if (!kinds.has(n.kind)) { kinds.add(n.kind); seals.seal(n, 1); }
+    const kg = await loadKing();
+    if (kg && !king) { king = new RatKing(scene, kg, fx, sfx, kingHooks); arsenal.boss = king; }
+    await renderer.compileAsync(scene, camera);
+    await renderer.compileAsync(vm.scene, camera);
+    // One hidden frame with everything shown and nothing culled: the browser finishes each shader on its first
+    // draw, the shadow pass has its own, and textures upload on first use.
+    const was = [];
+    for (const sc of [scene, vm.scene]) sc.traverse((o) => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    showSelf = true; renderer.shadowMap.needsUpdate = true;
+    renderer.setViewport(0, 0, 1, 1); renderer.render(scene, camera); renderer.render(vm.scene, camera); resize();
+    showSelf = false;
+    for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; }
+    stations.build(w, false); gates.dispose(); seals.build(w, false); crate.reset(w, false); poison.clear(); w.dispose();
+  } catch (e) { console.warn('warm-up', e); }
+  warming = false;
+  window.__warmMs = performance.now() - t0;
+  if (startWhenWarm) startRun(startWhenWarm);
+})();
+sfx.prepare();
+
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
-window.__game = { RAT, ROUT, BOOT, kick, get kickCd() { return kickCd; }, surges, get seals() { return seals; }, get sealing() { return sealT; }, rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar, gates, interact, crate, career, endRun, stations, perks, buyPerk, rebuildGun,
+window.__game = { get warming() { return warming; }, RAT, ROUT, BOOT, kick, get kickCd() { return kickCd; }, surges, get seals() { return seals; }, get sealing() { return sealT; }, rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar, gates, interact, crate, career, endRun, stations, perks, buyPerk, rebuildGun,
   RAT, SURGE, KING, GUNS, GUN_UPS, GEAR_UPS, POWER, powers, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>

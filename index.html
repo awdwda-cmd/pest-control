@@ -445,7 +445,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v43 · Dec 10, 3:30 PM</div>
+    <div id="ver">v44 · Dec 12, 7:33 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -568,24 +568,24 @@ const GOLD = { every: [35, 60], life: 22, speedMul: 1.5, pay: 50, frenzy: 8 };
 // out-hoses the one before it with the same upgrades, so buying one is never a step down.
 const GUNS = [
   { id: 'nail', name: 'Nail Gun', short: 'Nail Gun', price: 0, rate: 6, mag: 24, reload: 1.2, pellets: 1, spread: 0.012, pierce: 2, color: '#ffd84a', blurb: 'Your starter. One nail per shot, quick to reload.' },
-  { id: 'scatter', name: 'Nail Scattergun', short: 'Scattergun', price: 1000, rate: 2.4, mag: 10, reload: 1.3, pellets: 10, spread: 0.07, pierce: 2, multiStep: 3, color: '#ff9a3c', blurb: 'Ten nails per blast. Tears holes in clumps.' },
-  { id: 'mini', name: 'Nail Minigun', short: 'Minigun', price: 6000, rate: 20, mag: 180, reload: 2.6, pellets: 1, spread: 0.03, pierce: 3, color: '#7ad7ff', blurb: 'A wall of nails. Huge magazine, slow reload.' },
+  { id: 'scatter', name: 'Nail Scattergun', short: 'Scattergun', price: 1500, rate: 2.4, mag: 10, reload: 1.3, pellets: 10, spread: 0.07, pierce: 2, multiStep: 3, color: '#ff9a3c', blurb: 'Ten nails per blast. Tears holes in clumps.' },
+  { id: 'mini', name: 'Nail Minigun', short: 'Minigun', price: 9000, rate: 20, mag: 180, reload: 2.6, pellets: 1, spread: 0.03, pierce: 3, color: '#7ad7ff', blurb: 'A wall of nails. Huge magazine, slow reload.' },
 ];
 
 // Shared by every gun, so they carry over when you buy the next one. Everything resets each run, so prices fit one
-// run's earnings: Scattergun around round 4, Minigun around round 8, the whole shop by about round 13.
+// run's earnings, paced so power builds over a run: Scattergun around round 6, Minigun around round 12.
 const GUN_UPS = [
-  { id: 'mag', name: 'Bigger Mag', desc: '+50% nails per magazine', base: 150, max: 4 },
-  { id: 'rate', name: 'Faster Shooting', desc: '+15% fire rate', base: 200, max: 5 },
-  { id: 'multi', name: 'Multi Shot', desc: 'More nails per shot', base: 450, max: 3 },
-  { id: 'heat', name: 'Heated Nails', desc: 'Hits set nearby rats on fire; fire spreads more each level', base: 550, max: 3 },
-  { id: 'pierce', name: 'Longer Nails', desc: 'Each nail goes through +1 rat', base: 300, max: 3 },
+  { id: 'mag', name: 'Bigger Mag', desc: '+50% nails per magazine', base: 225, max: 4 },
+  { id: 'rate', name: 'Faster Shooting', desc: '+15% fire rate', base: 300, max: 5 },
+  { id: 'multi', name: 'Multi Shot', desc: 'More nails per shot', base: 675, max: 3 },
+  { id: 'heat', name: 'Heated Nails', desc: 'Hits set nearby rats on fire; fire spreads more each level', base: 825, max: 3 },
+  { id: 'pierce', name: 'Longer Nails', desc: 'Each nail goes through +1 rat', base: 450, max: 3 },
 ];
 
 const GEAR_UPS = [
-  { id: 'health', name: 'Thick Overalls', desc: '+25 max health', base: 150, max: 4 },
-  { id: 'cloud', name: 'Bigger Cloud', desc: '+2 studs exterminator spray radius', base: 200, max: 3 },
-  { id: 'linger', name: 'Strong Formula', desc: 'Exterminator spray lasts +3 seconds', base: 200, max: 3 },
+  { id: 'health', name: 'Thick Overalls', desc: '+25 max health', base: 225, max: 4 },
+  { id: 'cloud', name: 'Bigger Cloud', desc: '+2 studs exterminator spray radius', base: 300, max: 3 },
+  { id: 'linger', name: 'Strong Formula', desc: 'Exterminator spray lasts +3 seconds', base: 300, max: 3 },
 ];
 
 const upCost = (u, l) => Math.round(u.base * Math.pow(2, l));
@@ -617,9 +617,13 @@ const SURGE = {
   pace: 3, pour: 0.8, nests: 2, near: [12, 70],
   // Later surges partly burst up through the street `ring` studs round you.
   ring: [10, 20],
-  // Survival: round N has 50 + 40 N^1.4 rats, poured in few big surges (size + perRound N) every gap - 0.35 N seconds; rats get faster and bite
+  // Survival: round N has (50 + 40 N^1.4) x heat rats, poured in few big surges (size + perRound N) every gap - 0.35 N seconds; rats get faster and bite
   // harder each round, one more can bite you at once every 2 rounds, and you heal 5% slower each round (down to 20%).
-  survival: { gap: 12, gapMin: 6, size: 60, perRound: 25, speedUp: 0.035, speedMax: 0.9, biteUp: 0.06, regenDown: 0.05 },
+  survival: { gap: 12, gapMin: 6, size: 60, perRound: 25, speedUp: 0.035, speedMax: 0.9, biteUp: 0.06, regenDown: 0.05,
+    // Heat scales each round's rat count (by `count` per point), surges per second (by its root) and rat speed: a round that
+    // left you above `target` health turns it up, a near death down (`gain` x the miss). Under `relief` health no new rats come.
+    // It first moves after round `from`. Past heat 1.3, `tough` per point of the rats are big ones that take two nails (max half).
+    heat: { from: 3, min: 0.8, max: 3, target: 0.5, gain: 0.7, count: 0.4, speed: 0.15, tough: 0.3 }, relief: 0.35 },
   // Survival rats this far (walking) from you sink back into the sewers and come up again in the next surge.
   recycle: 100,
 };
@@ -641,7 +645,8 @@ const STRESS = { id: 'stress', name: 'Stress test', length: 220, nests: 6, cap: 
 
 // The Rat King: a boss every `every` survival rounds. Damage is to you; speeds in studs/s.
 const KING = {
-  scale: 90, hp: 260, hpUp: 0.5, every: 5, pay: 400, crit: 2, dazedMul: 2,
+  // dmg: his hits' share of full damage at his 1st, 2nd, 3rd+ appearance, so the first King is a fight you can learn.
+  scale: 90, hp: 150, hpUp: 0.8, dmg: [0.5, 0.75, 1], every: 5, pay: 400, crit: 2, dazedMul: 2,
   walk: 7, run: 15, charge: 30, turn: 1.8,
   bite: 22, tail: 16, slam: 18, crush: 30, trample: 28, waveSpeed: 24, waveReach: 26,
   summon: [22, 36], screechEvery: 16, dazed: 2.4,
@@ -4191,7 +4196,7 @@ class SurgeDirector {
   reset() {
     this.pours.length = 0;
     this.kps = 0; this.kills = 0; this.sampleT = 0; this.recycleT = 0;
-    this.t = 2;
+    this.t = 2; this.low = 1;
     this.waveT = WAVE.first;
     this.rats.maxBiters = RAT.maxBiters;
   }
@@ -4215,24 +4220,28 @@ class SurgeDirector {
       if (run.wave > 0 && !run.rested && !auto) { run.rested = true; this.waves.rest(); this.onCleared?.(); return `Round ${run.wave} cleared! Break time.`; }
       if (run.wave > 0 && !run.rested) this.onCleared?.();
       run.rested = false;
+      const was = run.heat;
+      if (run.wave >= S.heat.from) run.heat = Math.min(S.heat.max, Math.max(S.heat.min, run.heat + S.heat.gain * (this.low - S.heat.target)));
+      this.low = 1;
       run.wave++;
-      run.waveLeft = Math.round(50 + 40 * Math.pow(run.wave, 1.4));
+      run.waveLeft = Math.round((50 + 40 * Math.pow(run.wave, 1.4)) * (1 + S.heat.count * (run.heat - 1)));
       r.maxBiters = RAT.maxBiters + Math.floor(run.wave / 2);
       this.t = 1.5;
       if (run.wave >= 2) this.waveT = Math.min(this.waveT, 4);
-      return `Round ${run.wave}: ${run.waveLeft} rats`;
+      return `Round ${run.wave}: ${run.waveLeft} rats${run.heat > was + 0.01 ? ' · the horde grows' : run.heat < was - 0.01 ? ' · the horde eases off' : ''}`;
     }
     this.recycle(dt, world, player, run);
-    if (run.waveLeft <= 0) return null;
-    const speed = 1 + Math.min(S.speedMax, S.speedUp * (run.wave - 1));
+    this.low = Math.min(this.low, Math.max(0, player.hp / player.maxHp));
+    if (run.waveLeft <= 0 || player.hp < player.maxHp * S.relief) return null;
+    const speed = 1 + Math.min(S.speedMax, S.speedUp * (run.wave - 1)) + S.heat.speed * (run.heat - 1);
     if (run.wave >= 2 && (this.waveT -= dt) <= 0 && !this.waves.w) {
       this.waveT = Math.max(15, WAVE.every - 2 * run.wave);
-      const n = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(Math.max(30, Math.min(220, 30 + 8 * run.wave + this.kps * 2))));
+      const n = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(Math.max(30, Math.min(220, (30 + 8 * run.wave) * run.heat + this.kps * 2))));
       if (n >= 15) { run.waveLeft -= n; this.waves.launch(world, player, n, speed); }
     }
     if ((this.t -= dt) > 0) return null;
-    this.t = Math.max(S.gapMin, S.gap - 0.35 * run.wave);
-    const size = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(S.size + S.perRound * run.wave + this.kps * SURGE.pace));
+    this.t = Math.max(S.gapMin, S.gap - 0.35 * run.wave) / Math.sqrt(run.heat);
+    const size = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round((S.size + S.perRound * run.wave) * run.heat + this.kps * SURGE.pace));
     if (size < 1) return null;
     run.waveLeft -= size;
     return this.surge(world, world.nests, player, size, speed, run.wave >= 2 ? 0.5 : 0);
@@ -4296,7 +4305,7 @@ class SurgeDirector {
 
   // Rats pour out over SURGE.pour seconds, flung out of the hole before they start hunting.
   pour(dt, run) {
-    const r = this.rats, cap = run.spec.cap;
+    const r = this.rats, cap = run.spec.cap, H = SURGE.survival.heat, tough = Math.min(0.5, H.tough * (run.heat - 1.3));
     for (let q = this.pours.length - 1; q >= 0; q--) {
       const s = this.pours[q], n = s.n;
       s.acc += s.rate * dt;
@@ -4308,6 +4317,7 @@ class SurgeDirector {
         const v = 7 + Math.random() * 6;
         r.vx[i] = Math.cos(out) * v; r.vz[i] = Math.sin(out) * v;
         r.timer[i] = 0.25 + Math.random() * 0.4; r.speed[i] *= s.speed;
+        if (s.round && Math.random() < tough) { r.hp[i] = 2; r.size[i] *= 1.3; }
       }
       if (s.left > 0 && r.n >= cap) { if (s.round) run.waveLeft += s.left; s.left = 0; }
       if (s.left <= 0) this.pours.splice(q, 1);
@@ -7371,7 +7381,7 @@ waves.onHit = (kx, kz, k) => {
 let king = null;
 const kingHooks = {
   hurt(amount, kx, kz, up) {
-    if (!run.god) { player.hp -= amount; player.lastHurt = clock; }
+    if (!run.god) { player.hp -= amount * KING.dmg[Math.min(run.kingN, KING.dmg.length) - 1]; player.lastHurt = clock; }
     const l = Math.hypot(kx, kz) || 1;
     player.knock((kx / l) * 32, (kz / l) * 32, up);
     run.thrownAt = run.time; view.shake = Math.max(view.shake, 2.5); hud.hurt(0.9);
@@ -7464,7 +7474,7 @@ function startRun(kind) {
   player.reset(world.spawn.x, world.spawn.z, maxHp());
   world.updateFlow(player.pos.x, player.pos.z);
   cp.reset(save.cls, world, kind);
-  run = { kind, spec, kills: 0, earned: 0, time: 0, wave: 0, waveLeft: 0, stompAt: -9, thrownAt: -9, god: kind === 'stress', simMs: 0, air: 0, golds: 0, poisoned: 0, goldT: GOLD.every[1], kingN: 0, kingsSlain: 0, bossUp: false, kingRound: 0, cardsDue: 0, cleared: 0, baitKills: 0, samples: 0, winds: 0 };
+  run = { kind, spec, kills: 0, earned: 0, time: 0, wave: 0, waveLeft: 0, stompAt: -9, thrownAt: -9, god: kind === 'stress', simMs: 0, air: 0, golds: 0, poisoned: 0, goldT: GOLD.every[1], kingN: 0, kingsSlain: 0, heat: 1, bossUp: false, kingRound: 0, cardsDue: 0, cleared: 0, baitKills: 0, samples: 0, winds: 0 };
   if (kind === 'stress') for (let k = 0; k < 1000; k++) spawnFar(HUNT);
   waves.reset(run); surges.reset();
   $('btnAuto').classList.toggle('hidden', kind !== 'survival');
@@ -7858,7 +7868,7 @@ requestAnimationFrame(frame);
 
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
 window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar,
-  RAT, SURGE, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
+  RAT, SURGE, KING, GUNS, GUN_UPS, GEAR_UPS, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>
 

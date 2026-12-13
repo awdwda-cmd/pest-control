@@ -319,6 +319,9 @@ body.touch .slot { width: 50px; height: 50px; }
 body.touch .slot .si { width: 36px; height: 36px; }
 body.touch #btnFire { right: calc(var(--sr) + 18px); bottom: calc(var(--sb) + 58px); width: 92px; height: 92px; }
 body.touch #btnJump { right: calc(var(--sr) + 139px); bottom: calc(var(--sb) + 27px); width: 66px; height: 66px; }
+/* KICK sits just outside the ring, left of JUMP (no slot left on it), clear of the gun slots. */
+body.touch #btnKick { right: calc(var(--sr) + 218px); bottom: calc(var(--sb) + 24px); width: 58px; height: 58px; }
+#btnKick b { font-family: var(--display); font-size: 13px; letter-spacing: 0.04em; text-shadow: 0 1px 0 #000; pointer-events: none; }
 body.touch #poison { position: fixed; right: calc(var(--sr) + 90px); bottom: calc(var(--sb) + 177px); width: 58px; height: 58px; border-radius: 50%; }
 body.touch #spray { position: fixed; right: calc(var(--sr) + 15px); bottom: calc(var(--sb) + 189px); width: 58px; height: 58px; border-radius: 50%; }
 body.touch #ult { right: calc(var(--sr) + 141px); bottom: calc(var(--sb) + 116px); width: 62px; height: 62px; }
@@ -481,17 +484,18 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <button id="spray" aria-label="Spray"><span class="num">Q</span><img class="si" data-art="spray" alt=""><span class="nm">Spray</span><div id="sprayCd"></div><div id="sprayT"></div></button>
     <button id="poison" aria-label="Rat poison"><span class="num">E</span><img class="si" data-art="poison" alt=""><span class="nm">Poison</span><b id="poisonN"></b></button>
   </div>
-  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · 1–4 weapons · R reload · Q spray · E poison · F ult · G gate/altar · B shop · N skip break · T auto rounds · M sound · Esc pause</div>
+  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · V kick · 1–4 weapons · R reload · Q spray · E poison · F ult · G gate/altar · B shop · N skip break · T auto rounds · M sound · Esc pause</div>
   <div id="touchui">
     <div id="stick"><div id="knob"></div></div>
     <button id="btnFire" class="tbtn"><img data-art="fire" alt=""><span>FIRE</span></button>
     <button id="btnJump" class="tbtn"><img data-art="jump" alt=""><span>JUMP</span></button>
+    <button id="btnKick" class="tbtn"><b>KICK</b></button>
   </div>
 </div>
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v51 · Dec 13, 11:43 AM</div>
+    <div id="ver">v52 · Dec 13, 1:02 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -566,6 +570,12 @@ const CELL = 2;
 const WALL_H = 200;
 const MAX_RATS = 1200;
 
+// Boot kick (V / KICK button): kills the rats within `range` studs and `cone` radians of where you look, throwing them `fling`
+// times a shot's throw; big rats and Biters take one hit and are knocked back; rats within `flinch` studs back off.
+const BOOT = { range: 3.4, cone: 1.0, cool: 0.6, fling: 2.4, flinch: 6 };
+// Rats break: `kills` kills within `window` s and `range` studs of you send the rest within `range` fleeing for about
+// `flee` s (at most every `cool` s).
+const ROUT = { kills: 6, window: 1, range: 9, flee: 1.1, cool: 3 };
 // Landing a jump kills rats at your feet, the ones a shoulder camera can't aim at, and scares the rest back
 // (at most once per `cool` seconds, so hopping on the spot isn't a force field).
 const STOMP = { radius: 2.8, scare: 7, minAir: 0.3, cool: 1.5 };
@@ -582,6 +592,9 @@ const RAT = {
   // Up close: under packMin rats near you they circle and dart in to bite (`dart` tries a second); at packMin they
   // all rush. Each rat comes at you up to `flank` radians off the straight line, so the pack surrounds you.
   packMin: 3, dart: 3, flank: 0.55, orbit: 4.6, lungeRange: 5.5, lungeTime: 0.3, lungeSpeed: 2.4, climbSpeed: 4,
+  // Before a pounce a rat crouches for `tell` s (and squeaks): the warning, and a still target. A nail within `hitR`
+  // studs of a rat's body hits it (a little more than the rat, so near-misses on a small, darting target count).
+  tell: 0.22, hitR: 0.85,
   // Rats round your legs (within crowdRange) each slow you by `wade`, up to maxSlow: a horde bogs you down.
   crowdRange: 2.6, wade: 0.035, maxSlow: 0.65,
   // Under `company` rats close by, a hunter drifts toward a bunch of `min`+ hunters within 60 deg of its way to you;
@@ -2195,7 +2208,7 @@ class FirstPersonCamera {
 
 // First-person R6 block arms holding the current gun's model. They live in their own scene, drawn after the
 // world with the depth cleared, so they never sink into a wall you are hugging.
-const WAND_TIME = 1.1, DRINK_TIME = 1.3;
+const WAND_TIME = 1.1, DRINK_TIME = 1.3, KICK_TIME = 0.36;
 const SPRING_K = 260, SPRING_C = 24, PUMP_DELAY = 0.16, PUMP_TIME = 0.34;
 // Recoil per gun, as spring kicks: pushed back, muzzle up, sideways, roll.
 const RECOIL = {
@@ -2297,7 +2310,15 @@ class Viewmodel {
     bp(new THREE.CylinderGeometry(0.057, 0.057, 0.08, 14), lam(0xf2efe6), -0.01);
     bp(new THREE.CylinderGeometry(0.058, 0.058, 0.025, 14), dark, -0.01);
     this.drinkT = 0;
+    // The boot kick (kick()): your R6 leg swings up from below into the bottom of the view.
+    this.leg = new THREE.Group(); this.leg.visible = false; this.root.add(this.leg);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.95, 0.3), lam(0xa4bd47)); shin.position.y = -0.47; this.leg.add(shin);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.46), lam(0x6b4a2e)); boot.position.set(0, -0.93, -0.07); this.leg.add(boot);
+    const toe = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.14), lam(0x8a6a44)); toe.position.set(0, -0.97, -0.28); this.leg.add(toe);
+    this.leg.scale.setScalar(0.75);
+    this.kickT = 0;
   }
+  kick() { this.kickT = KICK_TIME; }
   sprayWave() { this.wandT = WAND_TIME; }
   drink(hex) { this.bottleMat.color.setHex(hex); this.bottleMat.emissive.setHex(hex).multiplyScalar(0.45); this.drinkT = DRINK_TIME; }
   // While the wand is mid-sweep, writes its nozzle position and pointing direction and returns true.
@@ -2400,6 +2421,14 @@ class Viewmodel {
       this.bottle.position.set(-0.12 + tip * 0.07 - out * 0.4, -0.7 + 0.58 * up - out * 0.5 + gulp, -0.46 + tip * 0.06);
       this.bottle.rotation.set(tip * 1.15 + out * 0.6, 0, 0.35 - tip * 0.2 + out * 1.2);
     }
+    this.kickT = Math.max(0, this.kickT - dt);
+    this.leg.visible = this.kickT > 0;
+    if (this.leg.visible) {
+      // Fast up, a beat at the top, quick back down.
+      const e = 1 - this.kickT / KICK_TIME, swing = Math.sin(Math.PI * Math.min(1, e * 1.1)) ** 0.7;
+      this.leg.position.set(-0.2, -0.76, -0.5);
+      this.leg.rotation.set(swing * 1.9, 0, 0.1);
+    }
   }
   tipWorld(out) { this.root.updateMatrixWorld(true); return this.gun.tip.getWorldPosition(out); }
 }
@@ -2444,7 +2473,7 @@ class Rats {
     this.crashes = []; this.waveCount = 0; this.huntCount = 0;
     // This frame's Biter events (indices valid until the next update) and where each biting rat is, relative to you.
     // hurts fills during the shooting after update, so biter.js empties it once it has read it.
-    this.stalkers = []; this.crouches = []; this.leaps = []; this.latches = []; this.hurts = [];
+    this.stalkers = []; this.crouches = []; this.leaps = []; this.latches = []; this.hurts = []; this.tells = [];
     this.biteX = new Float32Array(64); this.biteZ = new Float32Array(64); this.biteN = 0;
     // Hunting rats within 8 studs of you last frame, and your smoothed velocity (rats lead their chase).
     this.pack = 0; this.pvx = 0; this.pvz = 0; this.lastPx = null; this.lastPz = 0;
@@ -2513,20 +2542,22 @@ class Rats {
   kill(i, cause) {
     if (this.dead[i]) return;
     this.dead[i] = 1;
+    // Killed mid-pounce: onKill throws it further.
+    this.air = this.lunge[i] > 0;
     if (this.state[i] === INWAVE && this.wave && this.burn[i] <= 0) this.wave.shot++;
     if (this.onKill) this.onKill(this.x[i], this.y[i], this.z[i], this.yaw[i], this.size[i], this.gold[i], cause, this.kind[i]);
   }
 
   // One nail: true if it killed. A Biter takes several, and a hit knocks it out of its pounce.
   // kx, kz: the shot's flat direction; a rat that survives is knocked back along it (eased out like a crowd shove).
-  hit(i, kx = 0, kz = 0) {
+  hit(i, kx = 0, kz = 0, cause) {
     if (this.dead[i]) return false;
     if (--this.hp[i] > 0) {
       this.lunge[i] = 0; this.cool[i] = Math.max(this.cool[i], 0.8); this.hurts.push(this.x[i], this.y[i], this.z[i]);
       if (this.state[i] !== INWAVE) { this.shX[i] += kx * 0.6; this.shZ[i] += kz * 0.6; }
       return false;
     }
-    this.kill(i);
+    this.kill(i, cause);
     return true;
   }
 
@@ -2616,12 +2647,16 @@ class Rats {
       const px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t;
       if (py > 9 || py < -0.5) continue;
       if (px < 0 || pz < 0 || px > world.W || pz > world.D) continue;
-      const c = world.cellOf(px, pz), s = this.cellStart[c], e = s + this.cellCount[c];
-      for (let k = s; k < e; k++) {
-        const i = this.items[k];
-        if (this.dead[i]) continue;
-        const ex = this.x[i] - px, ey = this.y[i] + 0.3 - py, ez = this.z[i] - pz;
-        if (ex * ex + ey * ey + ez * ez < 0.36) return t;
+      const R = RAT.hitR, i0 = Math.max(0, Math.floor((px - R) / CELL)), i1 = Math.min(world.gw - 1, Math.floor((px + R) / CELL));
+      const j0 = Math.max(0, Math.floor((pz - R) / CELL)), j1 = Math.min(world.gd - 1, Math.floor((pz + R) / CELL));
+      for (let cj = j0; cj <= j1; cj++) for (let ci = i0; ci <= i1; ci++) {
+        const c = cj * world.gw + ci, s = this.cellStart[c], e = s + this.cellCount[c];
+        for (let k = s; k < e; k++) {
+          const i = this.items[k];
+          if (this.dead[i]) continue;
+          const ex = this.x[i] - px, ey = this.y[i] + 0.3 - py, ez = this.z[i] - pz;
+          if (ex * ex + ey * ey + ez * ez < R * R) return t;
+        }
       }
     }
     return Infinity;
@@ -2684,7 +2719,7 @@ class Rats {
     const lure2 = POISON.lure * POISON.lure, reach2 = POISON.reach * POISON.reach;
     let biters = 0, crowd = 0, waveCount = 0, huntCount = 0;
     this.crashes.length = 0; this.golds.length = 0; this.biteN = 0;
-    this.stalkers.length = 0; this.crouches.length = 0; this.leaps.length = 0; this.latches.length = 0;
+    this.stalkers.length = 0; this.crouches.length = 0; this.leaps.length = 0; this.latches.length = 0; this.tells.length = 0;
 
     for (let i = 0; i < n; i++) {
       let x = this.x[i], z = this.z[i], y = this.y[i];
@@ -2725,6 +2760,8 @@ class Rats {
         st = FLEE; this.timer[i] = 0.3;
       }
       this.state[i] = st;
+      // A crouch or leap only lasts while it hunts you.
+      if ((st !== HUNT || bait) && !this.kind[i]) this.lunge[i] = 0;
       if (st === INWAVE) waveCount++;
       else if (st === HUNT) huntCount++;
 
@@ -2737,7 +2774,7 @@ class Rats {
       if (st === HUNT) {
         const d = Math.sqrt(d2p) + 1e-4;
         if (d < 8 && !bait) packNow++;
-        const coast = d2p > far2 && (i % TH.every) !== beat && !this.kind[i] && !bait && this.lunge[i] <= 0;
+        const coast = d2p > far2 && (i % TH.every) !== beat && !this.kind[i] && !bait && this.lunge[i] === 0;
         if (coast) { dvx = this.vx[i]; dvz = this.vz[i]; }
         else if (this.kind[i]) {
           this.stalkers.push(i);
@@ -2764,6 +2801,13 @@ class Rats {
           dvx = ex / el * sp; dvz = ez / el * sp;
         } else if (this.lunge[i] > 0) {
           this.lunge[i] = Math.max(0, this.lunge[i] - dt); dvx = this.vx[i]; dvz = this.vz[i];
+        } else if (this.lunge[i] < 0) {
+          // Crouched (the tell): stopped dead, then it springs at you.
+          dvx = dvz = this.vx[i] = this.vz[i] = 0;
+          if ((this.lunge[i] += dt) >= 0) {
+            this.lunge[i] = RAT.lungeTime;
+            dvx = this.vx[i] = (dpx / d) * sp * RAT.lungeSpeed; dvz = this.vz[i] = (dpz / d) * sp * RAT.lungeSpeed;
+          }
         } else if (d < 18 && pathDist[c] * CELL < d * 1.35 + 3) {
           // Open ground to you: lead where you're going, and come round from this rat's own side so the pack
           // surrounds you instead of queueing up behind one another.
@@ -2780,14 +2824,14 @@ class Rats {
           }
           dvx = ux * sp; dvz = uz * sp;
           if (this.cool[i] <= 0 && d < RAT.lungeRange && d > 1.2 && !above && (pack >= RAT.packMin || Math.random() < dt * RAT.dart)) {
-            this.lunge[i] = RAT.lungeTime; this.cool[i] = 1.5 + Math.random() * 1.5;
-            dvx = this.vx[i] = tx * sp * RAT.lungeSpeed; dvz = this.vz[i] = tz * sp * RAT.lungeSpeed;
+            this.lunge[i] = -RAT.tell; this.cool[i] = 1.5 + Math.random() * 1.5; this.tells.push(i);
+            dvx = dvz = 0;
           }
         } else { dvx = world.dirX[c] * sp; dvz = world.dirZ[c] * sp; }
-        if (!coast && !bait && !this.kind[i] && this.lunge[i] <= 0 && d > RAT.group.free && this.flock(c, ci, cj, x, z, dvx, dvz, sp, counted, world)) { dvx = this.fvx; dvz = this.fvz; }
+        if (!coast && !bait && !this.kind[i] && this.lunge[i] === 0 && d > RAT.group.free && this.flock(c, ci, cj, x, z, dvx, dvz, sp, counted, world)) { dvx = this.fvx; dvz = this.fvz; }
         // Scurry like a real rat: dash off at a slant, freeze, dash again. Each rat keeps its own beat; one
         // scrambling up something keeps going, or a freeze drops it back off a car or barricade.
-        if (!coast && !this.kind[i] && this.lunge[i] <= 0 && this.pitch[i] < 0.5) {
+        if (!coast && !this.kind[i] && this.lunge[i] === 0 && this.pitch[i] < 0.5) {
           const G = RAT.gait, f0 = this.flank[i] * 7.31, cyc = G.cycle[0] + (G.cycle[1] - G.cycle[0]) * (f0 - Math.floor(f0));
           const u = time / cyc + f0, beat = Math.floor(u), ph = u - beat;
           let h = Math.sin(beat * 12.9898 + f0 * 78.233) * 43758.5453; h -= Math.floor(h);
@@ -2994,8 +3038,8 @@ class Rats {
       const cp = Math.cos(this.pitch[i]), sp = Math.sin(this.pitch[i]);
       const hop = this.hop(i);
       // Running rats step through the run cycle as far as they travel; still ones loop the idle at their own offset.
-      // A crouching Biter holds a gathered stride and trembles, ready to spring.
-      const coiled = this.kind[i] && this.lunge[i] < 0;
+      // A crouching rat holds a gathered stride and trembles, ready to spring.
+      const coiled = this.lunge[i] < 0;
       const moving = coiled || this.vx[i] * this.vx[i] + this.vz[i] * this.vz[i] > 1;
       const clip = moving ? run : idle;
       const f = coiled ? 3 + Math.abs(Math.sin(this.time * 30)) * 0.8 : moving ? (this.phase[i] / (Math.PI * 2)) * run.len : this.time * idle.fps + this.phase[i] * 2.2;
@@ -3008,6 +3052,8 @@ class Rats {
       m[o + 4] = -sn * sp; m[o + 5] = s * cp; m[o + 6] = -c * sp; m[o + 7] = 0;
       m[o + 8] = sn * cp; m[o + 9] = s * sp; m[o + 10] = c * cp; m[o + 11] = 0;
       m[o + 12] = this.x[i]; m[o + 13] = this.y[i] + hop; m[o + 14] = this.z[i]; m[o + 15] = 1;
+      // Bunched to spring: low and wide.
+      if (coiled && !this.kind[i]) { m[o + 4] *= 0.6; m[o + 5] *= 0.6; m[o + 6] *= 0.6; m[o] *= 1.15; m[o + 1] *= 1.15; m[o + 2] *= 1.15; }
       const q = slot * 3;
       const hot = this.burn[i] > 0, flick = 0.7 + 0.3 * Math.sin(this.phase[i] * 9);
       if (this.gold[i]) { const g = 1.6 + 0.4 * Math.sin(this.time * 9); col[q] = g * 1.25; col[q + 1] = g; col[q + 2] = 0.25; continue; }
@@ -3701,7 +3747,7 @@ class Arsenal {
     let kills = 0, end = wall, pierce = stats.pierce, what = wall < 90 ? 'wall' : null;
     const bounce = this.perks.bounce + (stats.bounce || 0), boom = stats.boom && this.perks.boomEvery ? Math.min(stats.boom, this.perks.boomEvery) : stats.boom || this.perks.boomEvery;
     const struck = [];
-    const hitR2 = 0.42;
+    const hitR2 = RAT.hitR * RAT.hitR;
     for (let t = 0; t < wall; t += 0.35) {
       const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t;
       if (x < 0 || z < 0 || x > world.W || z > world.D) { end = t; what = null; break; }
@@ -3723,16 +3769,21 @@ class Arsenal {
         }
       }
       if (y > 8) continue;
-      const c = world.cellOf(x, z), s = rats.cellStart[c], e = s + rats.cellCount[c];
-      for (let k = s; k < e && pierce > 0; k++) {
-        const i = rats.items[k];
-        if (rats.dead[i] || struck.includes(i)) continue;
-        const ex = rats.x[i] - x, ey = rats.y[i] + 0.3 - y, ez = rats.z[i] - z;
-        if (ex * ex + ey * ey + ez * ez < hitR2) {
-          // One nail hits a tough rat once, not on every step it marches through it.
-          struck.push(i); pierce--;
-          if (stats.heat) this.ignite(world, rats.x[i], rats.y[i], rats.z[i], stats.heat);
-          if (this.strike(i)) { kills++; if (bounce) kills += this.ricochet(world, i, struck, bounce); }
+      // Every cell the hit sphere reaches, so a rat just over a cell edge still counts.
+      const i0 = Math.max(0, Math.floor((x - RAT.hitR) / CELL)), i1 = Math.min(world.gw - 1, Math.floor((x + RAT.hitR) / CELL));
+      const j0 = Math.max(0, Math.floor((z - RAT.hitR) / CELL)), j1 = Math.min(world.gd - 1, Math.floor((z + RAT.hitR) / CELL));
+      for (let cj = j0; cj <= j1; cj++) for (let ci = i0; ci <= i1; ci++) {
+        const c = cj * world.gw + ci, s = rats.cellStart[c], e = s + rats.cellCount[c];
+        for (let k = s; k < e && pierce > 0; k++) {
+          const i = rats.items[k];
+          if (rats.dead[i] || struck.includes(i)) continue;
+          const ex = rats.x[i] - x, ey = rats.y[i] + 0.3 - y, ez = rats.z[i] - z;
+          if (ex * ex + ey * ey + ez * ez < hitR2) {
+            // One nail hits a tough rat once, not on every step it marches through it.
+            struck.push(i); pierce--;
+            if (stats.heat) this.ignite(world, rats.x[i], rats.y[i], rats.z[i], stats.heat);
+            if (this.strike(i)) { kills++; if (bounce) kills += this.ricochet(world, i, struck, bounce); }
+          }
         }
       }
       if (pierce <= 0) { end = t; what = 'rat'; break; }
@@ -4040,6 +4091,15 @@ class Sfx {
   // Rats bursting out of a nest.
   surge(x, z) { this.play('land', { vol: 0.55, rate: 0.6, x, z }); this.play('squeak', { vol: 0.5, rate: 0.85, x, z, delay: 0.08 }); }
   thud() { this.play('land', { vol: 0.25, rate: 0.7, vary: 0.1 }); }
+
+  // ---- the boot ----
+  kick() { this.play('air', { vol: 0.3, rate: 1.7, vary: 0.08 }); }
+  // n: rats the boot connected with.
+  kickHit(n) { this.play('thud', { vol: 0.9, rate: 0.85, vary: 0.08 }); this.play('splat', { vol: 0.5, vary: 0.1, delay: 0.02 }); if (n > 1) this.play('squeak', { vol: 0.5, rate: 1.2, vary: 0.1, delay: 0.05 }); }
+  // A rat crouching to pounce.
+  ratTell(x, z) { this.play('squeak', { vol: 0.5, rate: 1.4, vary: 0.1, x, z }); }
+  // A shredded pack bolting.
+  rout(x, z) { this.play('squeak', { vol: 0.75, rate: 1.15, vary: 0.1, x, z }); this.play('squeak', { vol: 0.6, rate: 1.3, vary: 0.1, x, z, delay: 0.09 }); this.play('squeak', { vol: 0.5, rate: 1.0, vary: 0.1, x, z, delay: 0.2 }); }
 
   // ---- seals ----
   // One blow while you work a seal on (a manhole's cover drags instead, on the first).
@@ -7513,7 +7573,7 @@ class Input {
       this.keys[e.code] = true;
       const d = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 }[e.code];
       if (d !== undefined) a.pickGun(d);
-      const act = { KeyP: a.togglePause, KeyB: a.openShop, KeyQ: a.spray, KeyE: a.poison, KeyN: a.skip, KeyT: a.toggleAuto, KeyM: a.toggleSound, KeyR: a.reload, KeyF: a.ult, KeyG: a.altar }[e.code];
+      const act = { KeyP: a.togglePause, KeyB: a.openShop, KeyQ: a.spray, KeyE: a.poison, KeyN: a.skip, KeyT: a.toggleAuto, KeyM: a.toggleSound, KeyR: a.reload, KeyF: a.ult, KeyG: a.altar, KeyV: a.kick }[e.code];
       if (act && !e.repeat) act();
     });
     addEventListener('keyup', (e) => { this.keys[e.code] = false; });
@@ -7620,7 +7680,7 @@ class Input {
     $('btnPause').addEventListener('click', a.togglePause);
     $('btnShop').addEventListener('click', (e) => { e.stopPropagation(); a.openShop(); });
     tap('spray', a.spray); tap('poison', a.poison); tap('btnSkip', a.skip); tap('btnAuto', a.toggleAuto);
-    tap('ult', a.ult); tap('altar', a.altar); tap('act', a.altar);
+    tap('ult', a.ult); tap('altar', a.altar); tap('act', a.altar); tap('btnKick', a.kick);
   }
 }
 
@@ -9020,7 +9080,7 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
   const kx = x - player.pos.x, kz = z - player.pos.z, kl = Math.hypot(kx, kz) || 1, sick = cause === 'poison', nuked = cause === 'nuke';
   // Rats the King tramples or slams are his, not yours: no pay, no streak.
   if (cause === 'king') { fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, 1.4); sfx.ratDeath(x, z); return; }
-  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, gold ? 1.6 : sick ? 0.12 : cause === 'fling' || nuked ? 2.6 : arsenal.fling);
+  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, (gold ? 1.6 : sick ? 0.12 : cause === 'fling' || nuked ? 2.6 : cause === 'kick' ? BOOT.fling : arsenal.fling) * (rats.air ? 1.6 : 1));
   if (run) cp.kill(x, y, z, gold, kind, player.pos);
   if (sick || nuked) {
     if (sick) fx.burst(x, y + 0.3, z, 6, 0.25, 1, 0.6, 2.5, -1);
@@ -9032,7 +9092,8 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
     if (spread && world) { let k = 0; rats.forEachNear(world, x, z, 3.5, (j) => { if (k < spread && rats.sicken(j)) k++; }); }
   } else if (run) {
     run.kills++; surges.kill();
-    if (run.kind === 'survival' && gun && !gun.special) master(gun);
+    if (run.kind === 'survival' && gun && !gun.special && cause !== 'kick') master(gun);
+    rout(x, z);
     const mult = streak.kill();
     multi.kill(); sfx.killTick(streak.count); reticle.kill();
     if (run.kind !== 'stress') earn(gold ? Math.round(GOLD.pay * mult * deck.n('gold')) : kind ? BITER.pay * mult * deck.n('bounty') : streak.cash);
@@ -9155,7 +9216,7 @@ function startRun(kind) {
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
   gates.build(world, kind === 'stress');
-  stations.build(world, kind === 'survival'); seals.build(world, kind === 'survival'); sealAt = null; sealT = 0; sealOn = null; perks.reset(); arsenal.wide = false; vm.drinkT = 0;
+  stations.build(world, kind === 'survival'); seals.build(world, kind === 'survival'); sealAt = null; sealT = 0; sealOn = null; perks.reset(); arsenal.wide = false; vm.drinkT = 0; vm.kickT = 0; kickCd = 0; routKills.length = 0; routAt = -9;
   crate.reset(world, kind === 'survival');
   fx.clear(); gfx.clear(); gas.clear(); powers.reset(); poison.clear(); arsenal.reset(); tally.clear(); streak.reset(); multi.reset(); night.reset();
   rats.escaped = 0; biter.reset(); onyou.clear();
@@ -9288,7 +9349,7 @@ const input = new Input({
   canvas: $('c'), touch, sfx, view, getMode: () => mode,
   actions: {
     shopOpen: () => shop.isOpen, closeShop, openShop, togglePause, lockFailed, pickGun, toggleAuto, toggleSound, pickCard: (i) => cardView.pick(i),
-    spray: deploySpray, poison: deployPoison, ult: fireUlt, altar: interact, skip: () => waves.skip(), reload: () => { if (gun && !gun.special) arsenal.press(gun, st); },
+    spray: deploySpray, poison: deployPoison, kick, ult: fireUlt, altar: interact, skip: () => waves.skip(), reload: () => { if (gun && !gun.special) arsenal.press(gun, st); },
   },
 });
 const hud = new Hud({
@@ -9419,6 +9480,49 @@ function stomp() {
   fx.burst(p.x, p.y + 0.2, p.z, 24, 0.55, 0.5, 0.45, 7, 40);
   sfx.land(n);
   if (n) reticle.hit();
+}
+
+// Boot kick: punts the rats in front of your feet down the street; big rats and Biters take a hit and are knocked
+// back; the rest close by flinch away.
+let kickCd = 0;
+function kick() {
+  if (mode !== 'play' || kickCd > 0 || run.drinking) return;
+  kickCd = BOOT.cool; vm.kick(); sfx.kick();
+  const p = player.pos, fx_ = -Math.sin(view.yaw), fz_ = -Math.cos(view.yaw), cone = Math.cos(BOOT.cone);
+  let n = 0;
+  rats.forEachNear(world, p.x, p.z, BOOT.flinch, (i) => {
+    if (rats.dead[i] || rats.state[i] === INWAVE || rats.y[i] > p.y + 1.2 || rats.y[i] < p.y - 1.5) return;
+    const dx = rats.x[i] - p.x, dz = rats.z[i] - p.z, d = Math.hypot(dx, dz) + 1e-4;
+    if (d < BOOT.range && (dx * fx_ + dz * fz_) / d > cone) {
+      n++;
+      if (rats.hp[i] <= 1 && !rats.kind[i]) { rats.kill(i, 'kick'); return; }
+      if (rats.hit(i, fx_, fz_, 'kick')) return;
+      rats.shX[i] += fx_ * 2.5; rats.shZ[i] += fz_ * 2.5;
+      // Only a hunting or fleeing rat backs off; a stunned, sick or eating one stays as it is.
+      if (rats.state[i] === HUNT || rats.state[i] === FLEE) { rats.timer[i] = rats.state[i] === FLEE ? Math.max(rats.timer[i], 0.6) : 0.6; rats.state[i] = FLEE; }
+    } else if (d < BOOT.flinch && rats.state[i] === HUNT && !rats.kind[i]) { rats.state[i] = FLEE; rats.timer[i] = 0.35; }
+  });
+  if (!n) return;
+  sfx.kickHit(n); reticle.hit(); view.shake = Math.max(view.shake, 0.25);
+  fx.burst(p.x + fx_ * 1.8, p.y + 0.3, p.z + fz_ * 1.8, 10, 0.45, 0.4, 0.35, 5, 20);
+}
+
+// Rats break: shred enough of a pack close to you and the rest of it bolts for a moment.
+const routKills = [];
+let routAt = -9;
+function rout(x, z) {
+  const p = player.pos, t = run.time;
+  if (Math.hypot(x - p.x, z - p.z) > ROUT.range) return;
+  routKills.push(t);
+  while (routKills[0] < t - ROUT.window) routKills.shift();
+  if (routKills.length < ROUT.kills || t - routAt < ROUT.cool) return;
+  routAt = t; routKills.length = 0;
+  let n = 0, sx = 0, sz = 0;
+  rats.forEachNear(world, p.x, p.z, ROUT.range, (i) => {
+    if (rats.dead[i] || rats.kind[i] || rats.gold[i] || rats.state[i] !== HUNT || Math.hypot(rats.x[i] - p.x, rats.z[i] - p.z) > ROUT.range) return;
+    rats.state[i] = FLEE; rats.timer[i] = ROUT.flee * (0.7 + Math.random() * 0.6); rats.lunge[i] = 0; n++; sx += rats.x[i]; sz += rats.z[i];
+  });
+  if (n) { sfx.rout(sx / n, sz / n); run.routs = (run.routs || 0) + 1; }
 }
 
 // Exterminator spray: a gas cloud where you aim that rats won't enter.
@@ -9624,6 +9728,11 @@ function play(dt, time) {
   if (rats.escaped > escaped) { hud.toast('The golden rat got away!'); sfx.goldEscaped(); }
   if (king && king.active) king.update(dt, world, player, time);
   biter.update(dt, run, world, player, view, jumped, waves.resting);
+  kickCd = Math.max(0, kickCd - dt);
+  // Only the two nearest crouches squeak, so a rushing pack doesn't use up every squeak voice.
+  const tl = rats.tells, near = (i) => Math.hypot(rats.x[i] - player.pos.x, rats.z[i] - player.pos.z);
+  if (tl.length > 2) tl.sort((a, b) => near(a) - near(b));
+  for (let k = 0; k < Math.min(2, tl.length); k++) sfx.ratTell(rats.x[tl[k]], rats.z[tl[k]]);
   if (biter.wounded) reticle.hit();
   onyou.update(dt, rats, view, biter);
   if (rats.golds.length && Math.random() < dt * 8) { const g = rats.golds[0]; fx.burst(rats.x[g], rats.y[g] + 0.6, rats.z[g], 2, 1, 0.85, 0.25, 2, -3); }
@@ -9712,7 +9821,7 @@ function tick(dt, time) {
 requestAnimationFrame(frame);
 
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
-window.__game = { surges, get seals() { return seals; }, get sealing() { return sealT; }, rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar, gates, interact, crate, career, endRun, stations, perks, buyPerk, rebuildGun,
+window.__game = { RAT, ROUT, BOOT, kick, get kickCd() { return kickCd; }, surges, get seals() { return seals; }, get sealing() { return sealT; }, rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar, gates, interact, crate, career, endRun, stations, perks, buyPerk, rebuildGun,
   RAT, SURGE, KING, GUNS, GUN_UPS, GEAR_UPS, POWER, powers, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>

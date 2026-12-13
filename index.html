@@ -114,6 +114,28 @@ body.touch #btnJump.shake { animation: jumpPulse 0.3s ease-in-out infinite alter
 @keyframes ultReady { from { box-shadow: 0 0 0 2px var(--cls, #fff), 0 0 6px var(--cls, #fff); } to { box-shadow: 0 0 0 3px #fff, 0 0 22px var(--cls, #fff); } }
 #altar { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); padding: 9px 16px; border-radius: 4px; border: 2px solid #000; background: rgba(8, 24, 36, 0.85); color: #8fe6ff; font-family: var(--display); font-size: 15px; white-space: nowrap; box-shadow: 0 0 0 2px #2a7fb0, var(--bevel); }
 #altar.can { color: #fff; box-shadow: 0 0 0 2px #5ad8ff, 0 0 16px #5ad8ff; }
+#act { position: absolute; left: 50%; bottom: 160px; transform: translateX(-50%); padding: 9px 16px; border-radius: 4px; border: 2px solid #000; background: rgba(30, 24, 4, 0.88); color: #b8a560; font-family: var(--display); font-size: 15px; white-space: nowrap; box-shadow: 0 0 0 2px #8a7420, var(--bevel); }
+#act.can { color: #fff; box-shadow: 0 0 0 2px #f2c230, 0 0 16px #f2c230; }
+/* Career: rank and XP bar, today's contracts, gun paints. */
+#career { display: grid; gap: 6px; margin: 2px 0 10px; font-size: 12px; color: var(--muted); }
+#career .rk { display: flex; align-items: center; gap: 8px; }
+#career .rk b { font-family: var(--display); font-weight: 400; font-size: 17px; color: #f2c230; }
+#career .rn { color: var(--text); font-weight: 700; }
+#career .xp { white-space: nowrap; }
+.xpbar { flex: 1; height: 8px; background: #0e0f11; border: 2px solid #000; border-radius: 2px; overflow: hidden; display: block; }
+.xpbar s { display: block; height: 100%; background: linear-gradient(#ffe27a, #e0a21c); text-decoration: none; }
+#career .ctr, #career .sks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#career .lb { font-family: var(--display); color: var(--text); font-size: 12px; min-width: 42px; }
+#career .c { background: #0e0f11; border: 2px solid #000; border-radius: 3px; padding: 3px 7px; color: var(--text); }
+#career .c em { font-style: normal; color: var(--muted); }
+#career .c.done { color: #7dff6a; }
+#career .sk { border: 2px solid #000; border-radius: 3px; padding: 3px 8px; background: #16181b; color: var(--text); font-size: 12px; box-shadow: inset 0 -3px 0 var(--k); cursor: pointer; }
+#career .sk.on { box-shadow: inset 0 -3px 0 var(--k), 0 0 0 2px var(--k); }
+#career .sk:disabled { opacity: 0.45; cursor: default; }
+#rXp { display: grid; gap: 6px; margin: -6px 0 14px; color: var(--muted); font-size: 13px; text-align: center; }
+#rXp b { color: #f2c230; font-family: var(--display); font-weight: 400; font-size: 18px; }
+#rXp .rup { color: #7dff6a; font-weight: 700; }
+#rXp .unl { color: #ff9a3c; font-weight: 700; }
 #classes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 4px 0 12px; }
 .cls { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px 8px; border-radius: 4px; border: 2px solid var(--edge); background: var(--dither), linear-gradient(180deg, var(--plate-2), var(--plate)); box-shadow: var(--bevel); text-align: center; }
 .cls.on { border-color: var(--c); box-shadow: 0 0 0 2px var(--c), 0 0 14px var(--c); }
@@ -287,6 +309,7 @@ body.touch #poison { position: fixed; right: calc(var(--sr) + 90px); bottom: cal
 body.touch #spray { position: fixed; right: calc(var(--sr) + 15px); bottom: calc(var(--sb) + 189px); width: 58px; height: 58px; border-radius: 50%; }
 body.touch #ult { right: calc(var(--sr) + 141px); bottom: calc(var(--sb) + 116px); width: 62px; height: 62px; }
 body.touch #altar { bottom: calc(var(--sb) + 150px); font-size: 13px; padding: 7px 12px; }
+body.touch #act { bottom: calc(var(--sb) + 190px); font-size: 13px; padding: 7px 12px; }
 body.touch #ult .num { display: none; }
 body.touch #spray .num, body.touch #spray .nm, body.touch #poison .num, body.touch #poison .nm { display: none; }
 body.touch #spray .si, body.touch #poison .si { width: 40px; height: 40px; }
@@ -435,6 +458,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
   <div id="break" class="hidden"><img data-art="break" alt=""><span><span class="desk">Break · next round in </span><span class="mob">Next round </span><b id="breakT">30</b>s</span><button id="btnSkip">Skip<span class="desk"> (N)</span></button></div>
   <div id="crosshair"></div>
   <button id="altar" class="hidden"><span id="altarT"></span></button>
+  <button id="act" class="hidden"><span id="actT"></span></button>
   <button id="ult" aria-label="Ult"><i id="ultFill"></i><img id="ultIcon" alt=""><span class="num">F</span></button>
   <div id="dmg"></div>
   <img id="claw" alt="">
@@ -443,7 +467,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <button id="spray" aria-label="Spray"><span class="num">Q</span><img class="si" data-art="spray" alt=""><span class="nm">Spray</span><div id="sprayCd"></div><div id="sprayT"></div></button>
     <button id="poison" aria-label="Rat poison"><span class="num">E</span><img class="si" data-art="poison" alt=""><span class="nm">Poison</span><b id="poisonN"></b></button>
   </div>
-  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · 1–4 weapons · R reload · Q spray · E poison · F ult · G altar · B shop · N skip break · T auto rounds · M sound · Esc pause</div>
+  <div id="hint">Mouse aim · Click shoot · Right-click aim · WASD move · Shift sprint · Space jump · 1–4 weapons · R reload · Q spray · E poison · F ult · G gate/altar · B shop · N skip break · T auto rounds · M sound · Esc pause</div>
   <div id="touchui">
     <div id="stick"><div id="knob"></div></div>
     <button id="btnFire" class="tbtn"><img data-art="fire" alt=""><span>FIRE</span></button>
@@ -453,12 +477,13 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v47 · Dec 12, 11:47 PM</div>
+    <div id="ver">v48 · Dec 13, 12:54 AM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
     <div id="classes"></div>
     <div id="jobs" class="grid"></div>
+    <div id="career"></div>
     <details class="fold"><summary>How to play</summary>
       <div class="help">The city closed the street. Rats pour out of the manholes, storm drains and alleys in bigger rounds each time; last as long as you can. Rats pile up to climb cars and swarm you.
         <span class="desk">Click the game to grab the mouse; Esc lets it go.</span>
@@ -507,6 +532,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <img id="rIcon" class="rico" alt="">
     <h2 id="rTitle"></h2>
     <div id="rStats"></div>
+    <div id="rXp"></div>
     <div id="rCards"></div>
     <button id="rRetry" class="big">Play again</button>
     <button id="rMenu" class="big ghost">Back to menu</button>
@@ -578,7 +604,23 @@ const GUNS = [
   { id: 'nail', name: 'Nail Gun', short: 'Nail Gun', price: 0, rate: 6, mag: 24, reload: 1.2, pellets: 1, spread: 0.012, pierce: 2, color: '#ffd84a', blurb: 'Your starter. One nail per shot, quick to reload.' },
   { id: 'scatter', name: 'Nail Scattergun', short: 'Scattergun', price: 1500, rate: 2.4, mag: 10, reload: 1.3, pellets: 10, spread: 0.07, pierce: 2, multiStep: 3, color: '#ff9a3c', blurb: 'Ten nails per blast. Tears holes in clumps.' },
   { id: 'mini', name: 'Nail Minigun', short: 'Minigun', price: 9000, rate: 20, mag: 180, reload: 2.6, pellets: 1, spread: 0.03, pierce: 3, color: '#7ad7ff', blurb: 'A wall of nails. Huge magazine, slow reload.' },
+  // Crate-only guns: each borrows a shop gun's model, effects and crosshair (`look`) and report (`sound`).
+  { id: 'rail', name: 'Rail Nailer', short: 'Rail Nailer', crate: true, look: 'nail', sound: 'scatter', rate: 1.5, mag: 6, reload: 1.5, pellets: 1, spread: 0.002, pierce: 30, color: '#ff4a6a' },
+  { id: 'rattler', name: 'Nail Rattler', short: 'Rattler', crate: true, look: 'nail', rate: 14, mag: 60, reload: 1.3, pellets: 1, spread: 0.022, pierce: 1, color: '#b06aff' },
+  { id: 'hot', name: 'The Hot Mess', short: 'Hot Mess', crate: true, look: 'scatter', rate: 2.8, mag: 8, reload: 1.4, pellets: 7, spread: 0.06, pierce: 1, multiStep: 2, heat: 3, color: '#ff6a1a' },
+  { id: 'sprinkler', name: 'The Sprinkler', short: 'Sprinkler', crate: true, look: 'mini', rate: 32, mag: 400, reload: 3, pellets: 1, spread: 0.1, pierce: 1, color: '#5affc8' },
 ];
+const SHOP_GUNS = GUNS.filter((g) => !g.crate);
+// The gun a crate gun is drawn, heard and aimed like.
+const gunLook = (g) => g.look || g.id;
+
+// The mystery crate (CoD's box): pay `price` to roll a random gun from `pool` (weights; shop guns you own are skipped).
+// The roll spins `roll` s, then the gun floats for `offer` s to take. After `moveAfter` rolls a rat runs off with the
+// crate (you get your money back) and it turns up somewhere else you can reach.
+const CRATE = {
+  price: 950, reach: 3.2, roll: 2.6, offer: 9, moveAfter: [4, 7],
+  pool: { scatter: 3, mini: 1, rail: 3, rattler: 3, hot: 2.5, sprinkler: 2 },
+};
 
 // Shared by every gun, so they carry over when you buy the next one. Everything resets each run, so prices fit one
 // run's earnings, paced so power builds over a run: Scattergun around round 6, Minigun around round 12.
@@ -603,7 +645,7 @@ function gunStats(g, up) {
   return {
     rate: g.rate * (1 + 0.15 * (up.rate || 0)), mag: Math.round(g.mag * (1 + 0.5 * (up.mag || 0))), reload: g.reload,
     pellets: g.pellets + multi * (g.multiStep || 1), spread: multi && g.pellets === 1 ? Math.max(g.spread, 0.035) : g.spread,
-    pierce: g.pierce + (up.pierce || 0), heat: up.heat || 0,
+    pierce: g.pierce + (up.pierce || 0), heat: (g.heat || 0) + (up.heat || 0),
   };
 }
 
@@ -644,7 +686,10 @@ const SURGE = {
     // Heat scales each round's rat count (by `count` per point), surges per second (by its root) and rat speed: a round that
     // left you above `target` health turns it up, a near death down (`gain` x the miss). Under `relief` health no new rats come.
     // It first moves after round `from`. Past heat 1.3, `tough` per point of the rats are big ones that take two nails (max half).
-    heat: { from: 3, min: 0.8, max: 3, target: 0.5, gain: 0.7, count: 0.4, speed: 0.15, tough: 0.3 }, relief: 0.35 },
+    heat: { from: 3, min: 0.8, max: 3, target: 0.5, gain: 0.7, count: 0.4, speed: 0.15, tough: 0.3 }, relief: 0.35,
+    // From round `lateFrom`, `late` of each surge bursts up through the street round you (`ground` before that), and
+    // closer in (`lateRing` studs).
+    ground: 0.5, late: 0.8, lateFrom: 9, lateRing: [7, 14] },
   // Survival rats this far (walking) from you sink back into the sewers and come up again in the next surge.
   recycle: 100,
 };
@@ -657,12 +702,15 @@ const WAVE = {
   gatherMin: 14, formShare: 0.6,
   speed: 12, top: 25, accel: 7, turn: 0.8, uturn: 2.6, uturnSpeed: 9, passes: 3,
   every: 40, first: 30, hit: 18, knock: 38, pay: 1,
+  // A wave is at most `cap` rats. From survival's `lateFrom` round: a wave at least every `lateEvery` s, up to `capUp`
+  // more rats and hitting `hitUp` harder per round past it.
+  cap: 220, lateEvery: 11, capUp: 60, hitUp: 0.08,
 };
 
 // The street: one city block closed off at both ends, with a dead-end side street off it (see world.js). trash = how
 // much garbage is piled on the sidewalks (0..1); nests are the holes rats pour out of, and can't be destroyed.
-const SURVIVAL = { id: 'survival', name: 'Survival', length: 240, nests: 8, cap: 1000, trash: 0.6, alleys: 0.3, subway: 1 };
-const STRESS = { id: 'stress', name: 'Stress test', length: 220, nests: 6, cap: 1000, trash: 0.5, alleys: 0.3 };
+const SURVIVAL = { id: 'survival', name: 'Survival', length: 240, nests: 11, firstBlock: 4, cap: 1000, trash: 0.6, alleys: 0.3, subway: 1 };
+const STRESS = { id: 'stress', name: 'Stress test', length: 220, nests: 6, firstBlock: 3, cap: 1000, trash: 0.5, alleys: 0.3 };
 
 // The Rat King: a boss every `every` survival rounds. Damage is to you; speeds in studs/s.
 const KING = {
@@ -1015,13 +1063,13 @@ function setClass(el, cls, on) {
 
 // ---- save.js ----
 
-// The save in localStorage holds only the profile: records, class and settings. Money, guns and upgrades belong to
+// The save in localStorage holds only the profile: records, class, settings and the career (XP, contracts, paint). Money, guns and upgrades belong to
 // one run, so every Survival run starts from $0 and the Nail Gun.
 const SAVE_KEY = 'pest-proto-v2';
-const PROFILE = ['bestWave', 'bestStreak', 'cls', 'autoRounds'];
+const PROFILE = ['bestWave', 'bestStreak', 'cls', 'autoRounds', 'xp', 'contracts', 'skin'];
 
 function loadSave() {
-  const d = { bestWave: 0, bestStreak: 0, cls: 'pyro', autoRounds: false };
+  const d = { bestWave: 0, bestStreak: 0, cls: 'pyro', autoRounds: false, xp: 0, contracts: null, skin: 'factory' };
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (s) for (const k of PROFILE) if (k in s) d[k] = s[k];
@@ -1031,7 +1079,7 @@ function loadSave() {
 
 // A run's starting kit. allGuns: the stress test hands you every gun to try.
 function freshKit(save, allGuns = false) {
-  return Object.assign(save, { money: 0, owned: Object.fromEntries(GUNS.filter((g) => allGuns || !g.price).map((g) => [g.id, true])), nailUp: {}, up: {}, poison: POISON.start });
+  return Object.assign(save, { money: 0, owned: Object.fromEntries(SHOP_GUNS.filter((g) => allGuns || !g.price).map((g) => [g.id, true])), nailUp: {}, up: {}, poison: POISON.start });
 }
 
 function persistSave(save) {
@@ -1249,7 +1297,18 @@ function buildNav(solids, W, D, curb) {
       dirX[k] = bx / l; dirZ[k] = bz / l;
     }
   }
-  return { gw, gd, hgt, blocked, cellOf, open, updateFlow, dist, dirX, dirZ };
+  // A wall box was taken away (a gate opened): its cells are open again unless another wall still covers them,
+  // and the flow field is redone from scratch next frame.
+  function reopen(b, rest) {
+    const i0 = Math.max(0, Math.floor(b.x0 / CELL)), i1 = Math.min(gw - 1, Math.floor((b.x1 - 0.001) / CELL));
+    const j0 = Math.max(0, Math.floor(b.z0 / CELL)), j1 = Math.min(gd - 1, Math.floor((b.z1 - 0.001) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const cx0 = i * CELL, cz0 = j * CELL;
+      blocked[j * gw + i] = rest.some((o) => o.kind === 'wall' && Math.min(o.x1, cx0 + CELL) - Math.max(o.x0, cx0) > 0.05 && Math.min(o.z1, cz0 + CELL) - Math.max(o.z0, cz0) > 0.05) ? 1 : 0;
+    }
+    flowCell = -1;
+  }
+  return { gw, gd, hgt, blocked, cellOf, open, updateFlow, dist, dirX, dirZ, reopen };
 }
 
 // Nearest hit of a ray against solid boxes and the ground; returns distance or tmax. Runs for every nail and
@@ -1363,15 +1422,27 @@ function buildWorld(scene, spec, seed, kit) {
   const c = { R, D, spec, kit, sd, WT: sd.x1 + 14, group, spawn: { x: 42, z: 14 }, solids: [], props: [], deco: [], dark: [], holes: [], rubble: [], placed: {} };
   ground(c);
   const alleys = buildings(c);
+  const gates = gateLines(c);
   const subways = subwayEntrances(c);
   parkedCars(c);
   const lamps = streetFurniture(c, alleys);
   const nav = buildNav(c.solids, c.WT, D, CURB);
-  const nests = placeNests(c, nav, subways, alleys);
+  const nests = placeNests(c, nav, subways, alleys, gates);
   finishMeshes(c, lamps);
   // Nothing in the street moves: its matrices are computed once, and the renderer skips it every frame after.
   group.updateMatrixWorld(true);
   group.matrixWorldAutoUpdate = false;
+
+  // Pays a gate open: its fence stops being a wall, and the street past it joins the flow field.
+  function openGate(g) {
+    if (g.open) return;
+    g.open = true;
+    c.solids.splice(c.solids.indexOf(g.box), 1);
+    nav.reopen(g.box, c.solids);
+    reach.hi = Math.max(reach.hi, g.reach);
+  }
+  // How far up the main street waves may mass: the furthest open gate's block.
+  const reach = { hi: gates[0].z - 6 };
 
   // Where a rat wave masses: `away` studs back along whichever street you're in, on the horde's side.
   function gatherPoint(px, pz, cx, cz, away) {
@@ -1381,8 +1452,8 @@ function buildWorld(scene, spec, seed, kit) {
       return [Math.max(SWL + 8, Math.min(sd.x1 - 8, px + dir * away)), Math.max(zc - 6, Math.min(zc + 6, cz))];
     }
     let dir = cz >= pz ? 1 : -1;
-    if (pz + dir * away > D - 10 || pz + dir * away < 10) dir = -dir;
-    return [Math.max(W / 2 - 14, Math.min(W / 2 + 14, cx)), Math.max(10, Math.min(D - 10, pz + dir * away))];
+    if (pz + dir * away > reach.hi || pz + dir * away < 10) dir = -dir;
+    return [Math.max(W / 2 - 14, Math.min(W / 2 + 14, cx)), Math.max(10, Math.min(reach.hi, pz + dir * away))];
   }
   function dispose() {
     scene.remove(group);
@@ -1393,10 +1464,30 @@ function buildWorld(scene, spec, seed, kit) {
     });
   }
   const { gw, gd, hgt, blocked, cellOf, updateFlow, dist, dirX, dirZ } = nav;
-  return { spec, W: c.WT, D, group, solids: c.solids, nests, lamps, spawn: c.spawn, gw, gd, hgt, blocked, cellOf, updateFlow, gatherPoint, dist, dirX, dirZ, dispose, rand: R };
+  return { spec, W: c.WT, D, group, solids: c.solids, nests, lamps, spawn: c.spawn, gw, gd, hgt, blocked, cellOf, updateFlow, gatherPoint, dist, dirX, dirZ, dispose, rand: R, gates, openGate };
 }
 
 const solid = (c, b, kind) => { b.kind = kind; c.solids.push(b); return b; };
+
+// Paid gates (gates.js draws and sells them): fences across the main street and the side street's mouth that wall
+// off the rest of the map at the start of a run. Each opens the stretch up to `reach` on the main street.
+const GATE_H = 9;
+function gateLines(c) {
+  const { D, sd, props } = c, zn = Math.round(D * 0.42), zf = Math.round(D * 0.8);
+  const across = (z) => ({ x0: BL, x1: BR, y0: 0, y1: GATE_H, z0: z - 0.4, z1: z + 0.4 });
+  const list = [
+    { id: 'north', name: 'North Block', price: 750, z: zn, box: across(zn), reach: zf - 6, along: 'x' },
+    { id: 'side', name: 'Side Street', price: 1250, z: sd.zc, box: { x0: BR + 0.6, x1: BR + 1.4, y0: 0, y1: GATE_H, z0: sd.z0, z1: sd.z1 }, reach: 0, along: 'z' },
+    { id: 'far', name: 'Far End', price: 1500, z: zf, box: across(zf), reach: D - 10, along: 'x' },
+  ];
+  for (const g of list) {
+    solid(c, g.box, 'wall');
+    // Keeps parked cars and street furniture off the fence line.
+    props.push({ x0: g.box.x0 - 2, x1: g.box.x1 + 2, z0: g.box.z0 - 2, z1: g.box.z1 + 2, y0: 0, y1: 0 });
+    g.open = false;
+  }
+  return list;
+}
 // A prop's footprint is clear of other props (by margin m) and inside the playable stretch.
 const freeAt = (c, b, m = 1.5) => !c.props.some((p) => overlap(b, p, m)) && b.z0 > 18 && b.z1 < c.D - 4;
 const addProp = (c, b, h, kind = 'furn') => { b.y0 = 0; b.y1 = h; c.props.push(b); solid(c, b, kind); return b; };
@@ -1682,7 +1773,7 @@ function streetFurniture(c, alleys) {
 }
 
 // Nests, where rats pour out: manholes in the road, storm drains at the curb, alley corners, subway stairs.
-function placeNests(c, nav, subways, alleys) {
+function placeNests(c, nav, subways, alleys, gates) {
   const { R, D, spec, sd, spawn, props, holes, rubble } = c, { open } = nav;
   const flatAround = (x, z) => [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].every(([dx, dz]) => open(x + dx, z + dz));
   const candidates = [];
@@ -1704,8 +1795,12 @@ function placeNests(c, nav, subways, alleys) {
   };
   const nests = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3();
   const at = (list, g, x, y, z, rx, ry, rz, hex) => { g.applyMatrix4(m.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), ONE)); list.push(paint(g, hex).toNonIndexed()); };
+  // `firstBlock` nests go in the starting block (the rest past the gates), so early rounds come from several holes.
+  const start = gates[0].z - 6;
+  candidates.sort((a, b) => (a.z < start ? 0 : 1) - (b.z < start ? 0 : 1));
   for (const n of candidates) {
     if (nests.length >= spec.nests) break;
+    if (n.z < start && nests.filter((o) => o.z < start).length >= spec.firstBlock) continue;
     if (n.z < 10 || n.z > D - 8 || Math.hypot(spawn.x - n.x, spawn.z - n.z) < 34) continue;
     if (nests.some((o) => Math.hypot(o.x - n.x, o.z - n.z) < 14)) continue;
     if (n.kind !== 'subway' && (!flatAround(n.x, n.z) || props.some((o) => overlap({ x0: n.x - 1.5, x1: n.x + 1.5, z0: n.z - 1.5, z1: n.z + 1.5 }, o, 0.5)))) continue;
@@ -1972,6 +2067,9 @@ const RECOIL = {
   nail: { back: 1.1, up: 1.6, side: 0.4, roll: 0.6 },
   scatter: { back: 4.4, up: 7.5, side: 1.2, roll: 2.6 },
   mini: { back: 0.55, up: 0.45, side: 0.7, roll: 0.35 },
+  rail: { back: 5, up: 9, side: 0.6, roll: 1.8 },
+  rattler: { back: 0.7, up: 0.9, side: 0.6, roll: 0.5 },
+  sprinkler: { back: 0.4, up: 0.35, side: 1.1, roll: 0.5 },
 };
 // Each gun's model, its longest side in hold units, how much wider than the model it is drawn, where its centre
 // sits, how far it is turned out to show its side (straightened while aiming), and how high its muzzle is (0.5 = top).
@@ -1979,7 +2077,18 @@ const GUN_VIEW = {
   nail: { model: 'nailgun', len: 0.48, wide: 1.8, at: [-0.1, 0.08, -0.05], turn: 0, tipY: 0.38 },
   scatter: { model: 'shotgun', len: 1.45, at: [-0.19, 0.19, 0.03], turn: -0.45, tipY: 0.3 },
   mini: { model: 'minigun', len: 1.37, at: [-0.06, 0.05, -0.16], turn: 0, tipY: 0.05 },
+  // Crate guns: a shop gun's model stretched (`long`) and painted toward the gun's colour (`tint`).
+  rail: { model: 'nailgun', len: 0.44, wide: 1.4, long: 1.7, at: [-0.1, 0.08, -0.14], turn: 0, tipY: 0.38, tint: 0xff4a6a },
+  rattler: { model: 'nailgun', len: 0.44, wide: 2.2, at: [-0.1, 0.07, -0.05], turn: 0, tipY: 0.38, tint: 0xb06aff },
+  hot: { model: 'shotgun', len: 1.3, wide: 1.3, at: [-0.19, 0.18, 0.03], turn: -0.45, tipY: 0.3, tint: 0xff6a1a },
+  sprinkler: { model: 'minigun', len: 1.2, wide: 1.25, at: [-0.06, 0.05, -0.12], turn: 0, tipY: 0.05, tint: 0x5affc8 },
 };
+// A copy of a held model painted part-way toward a colour (its own materials, so the shop gun keeps its paint).
+function tintedGun(src, hex) {
+  const g = src.clone(), c = new THREE.Color(hex);
+  g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.lerp(c, 0.55); } });
+  return g;
+}
 
 class Viewmodel {
   constructor(guns) {
@@ -1994,12 +2103,12 @@ class Viewmodel {
     this.guns = {};
     for (const [id, v] of Object.entries(GUN_VIEW)) {
       const b = new THREE.Box3().setFromObject(guns[v.model]);
-      const g = guns[v.model].clone();
-      g.scale.set(v.len * (v.wide || 1), v.len, v.len); g.position.set(...v.at); g.visible = false;
+      const g = v.tint ? tintedGun(guns[v.model], v.tint) : guns[v.model].clone();
+      g.scale.set(v.len * (v.wide || 1), v.len, v.len * (v.long || 1)); g.position.set(...v.at); g.visible = false;
       this.hold.add(g);
       // The muzzle, in the gun's own space, so it turns with the gun.
       const tip = new THREE.Object3D(); tip.position.set(0, (b.max.y - b.min.y) * v.tipY, b.min.z - 0.02); g.add(tip);
-      this.guns[id] = { obj: g, tip, turn: v.turn };
+      this.guns[id] = { obj: g, tip, turn: v.turn, look: v.model === 'shotgun' ? 'scatter' : v.model === 'minigun' ? 'mini' : 'nail' };
     }
     this.kx = new Float32Array(4); this.kv = new Float32Array(4); this.ads = 0; this.pumped = false;
     this.lagX = 0; this.lagY = 0; this.lagV = 0;
@@ -2024,16 +2133,27 @@ class Viewmodel {
     this.wandTip.getWorldDirection(dir).negate();
     return true;
   }
+  // Paints the shop guns toward a colour (0: their own paint). Crate guns keep theirs.
+  setSkin(hex) {
+    for (const id of ['nail', 'scatter', 'mini']) {
+      const e = this.guns[id];
+      if (!e.mats) {
+        e.mats = [];
+        e.obj.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); e.mats.push([o.material, o.material.color.clone()]); } });
+      }
+      for (const [m, c] of e.mats) { m.color.copy(c); if (hex) m.color.lerp(new THREE.Color(hex), 0.6); }
+    }
+  }
   setGun(id) {
     for (const [k, g] of Object.entries(this.guns)) g.obj.visible = k === id;
-    this.gun = this.guns[id]; this.gunId = id; this.pumpT = PUMP_TIME;
+    this.gun = this.guns[id]; this.gunId = id; this.look = this.gun.look; this.pumpT = PUMP_TIME;
   }
   // One shot: kick the recoil springs; the scattergun then racks its pump.
   shoot() {
     // Braced on the sights, the gun kicks less.
-    const r = this.gun.recoil || RECOIL[this.gunId], k = this.kv, side = (Math.random() - 0.5) * 2, m = 1 - 0.4 * this.ads;
+    const r = this.gun.recoil || RECOIL[this.gunId] || RECOIL[this.look], k = this.kv, side = (Math.random() - 0.5) * 2, m = 1 - 0.4 * this.ads;
     k[0] += r.back * m * (0.85 + Math.random() * 0.3); k[1] += r.up * m * (0.85 + Math.random() * 0.3); k[2] += r.side * m * side; k[3] += r.roll * m * side;
-    if (this.gunId !== 'scatter') return;
+    if (this.look !== 'scatter') return;
     // Fired again before the pump threw the last shell: throw it now rather than lose it.
     if (this.pumpT < PUMP_TIME * 0.45) this.pumped = true;
     this.pumpT = -PUMP_DELAY;
@@ -3282,7 +3402,12 @@ const HANDLING = {
   nail: { add: 0.0015, max: 0.007, delay: 0.2, rate: 0.04, ads: 0.5, draw: 0.22 },
   scatter: { add: 0, max: 0, delay: 0, rate: 1, ads: 0.8, draw: 0.32 },
   mini: { add: 0.0006, max: 0.012, delay: 0.15, rate: 0.04, ads: 0.6, draw: 0.45 },
+  rail: { add: 0, max: 0, delay: 0, rate: 1, ads: 0.2, draw: 0.3 },
+  rattler: { add: 0.0012, max: 0.012, delay: 0.15, rate: 0.05, ads: 0.6, draw: 0.2 },
+  hot: { add: 0, max: 0, delay: 0, rate: 1, ads: 0.8, draw: 0.32 },
+  sprinkler: { add: 0, max: 0, delay: 0, rate: 1, ads: 0.9, draw: 0.5 },
 };
+const look = (g) => g.look || g.id;
 const STANCE = { move: 0.3, air: 1 };
 // Active reload: press reload again inside this share of the reload to finish at once; outside it jams for `jam` s.
 const ACTIVE = { from: 0.45, to: 0.62, jam: 0.35 };
@@ -3305,7 +3430,7 @@ class Arsenal {
 
   reset() { this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.cool = 0; this.frenzy = 0; this.nails = 0; this.bloom = 0; this.drawT = 0; this.flash = 0; }
 
-  draw(gun) { this.drawT = (HANDLING[gun.id] || HANDLING.nail).draw; this.bloom = 0; this.sfx.draw(gun.id); }
+  draw(gun) { this.drawT = (HANDLING[gun.id] || HANDLING.nail).draw; this.bloom = 0; this.sfx.draw(look(gun)); }
 
   drawFrac(gun) { return this.drawT / (HANDLING[gun.id] || HANDLING.nail).draw; }
 
@@ -3316,7 +3441,7 @@ class Arsenal {
   reload(gun, stats) {
     if (this.reloadT > 0 || this.loaded(gun, stats) >= stats.mag) return;
     this.reloadT = this.reloadLen = stats.reload; this.reloadOf = gun.id; this.tried = false;
-    this.sfx.reloadStart(gun.id);
+    this.sfx.reloadStart(look(gun));
   }
 
   // The reload button: starts a reload, or mid-reload tries the active reload once.
@@ -3333,7 +3458,7 @@ class Arsenal {
   update(dt, gun, firing, origin, muzzle, aim, world, stats) {
     if (this.reloadT > 0) {
       if (this.reloadOf !== gun.id) this.reloadT = 0;
-      else if ((this.reloadT -= dt) <= 0) { this.reloadT = 0; this.ammo[gun.id] = stats.mag; this.sfx.reloadEnd(gun.id); }
+      else if ((this.reloadT -= dt) <= 0) { this.reloadT = 0; this.ammo[gun.id] = stats.mag; this.sfx.reloadEnd(look(gun)); }
     }
     this.cool -= dt; this.sinceShot += dt; this.drawT = Math.max(0, this.drawT - dt);
     this.flash -= Math.sign(this.flash) * Math.min(Math.abs(this.flash), dt * 2.5);
@@ -3344,10 +3469,10 @@ class Arsenal {
     // Frenzy: double fire rate and a magazine that never runs dry.
     const frenzy = this.frenzy > 0;
     if (frenzy) { this.frenzy -= dt; this.reloadT = 0; this.ammo[gun.id] = stats.mag; }
-    this.sfx.miniFire(gun.id === 'mini' && firing && this.reloadT <= 0);
+    this.sfx.miniFire(look(gun) === 'mini' && firing && this.reloadT <= 0);
     // Not firing (or reloading) must not bank shots for later.
     if (!firing || this.reloadT > 0 || this.drawT > 0) { if (this.cool < 0) this.cool = 0; return 0; }
-    this.gunId = gun.id; this.tint = frenzy ? 0xffc23a : stats.heat ? 0xff8a3a : 0xfff2a0;
+    this.gunId = look(gun); this.tint = frenzy ? 0xffc23a : stats.heat ? 0xff8a3a : 0xfff2a0;
     let dx = aim.x - origin.x, dy = aim.y - origin.y, dz = aim.z - origin.z;
     const l = Math.hypot(dx, dy, dz) || 1;
     dx /= l; dy /= l; dz /= l;
@@ -3365,7 +3490,7 @@ class Arsenal {
         const el = Math.hypot(ex, ey, ez); ex /= el; ey /= el; ez /= el;
         kills += this.hitscan(origin, muzzle, ex, ey, ez, world, stats);
       }
-      this.sfx.shot(gun.id);
+      this.sfx.shot(gun.sound || look(gun));
       this.bloom = Math.min(h.max, this.bloom + h.add);
       this.spreadNow += this.bloom - bloom;
       // The last quarter of a magazine ticks, higher as it runs out.
@@ -3770,6 +3895,11 @@ class Sfx {
     else if (type === 'insta') { this.play('growl', { vol: 0.5, rate: 0.6 }); this.tone([293.7, 349.2, 440, 587.3], 0.06, 'sawtooth', 0.05); }
     else { this.play('levelup', { vol: 0.5, rate: 1.1 }); this.tone([880, 1046.5, 1174.7, 1760], 0.05, 'square', 0.04); }
   }
+  gateOpen(x, z) { this.play('land', { vol: 0.9, rate: 0.42, x, z, echo: 0.4 }); this.play('thunk', { vol: 0.6, rate: 0.5, x, z, delay: 0.12 }); this.play('cash', { vol: 0.45 }); }
+  crateOpen(x, z) { this.play('thunk', { vol: 0.6, rate: 0.7, x, z }); this.play('sparkle', { vol: 0.5, x, z, delay: 0.1 }); }
+  crateTick(k) { this.blip(660 + k * 700, 0.04, 0.05); }
+  crateDone(x, z) { this.play('powerup', { vol: 0.5, x, z }); this.tone([880, 1174.7, 1760], 0.07, 'triangle', 0.1); }
+  crateRat(x, z) { this.play('shriek', { vol: 0.7, rate: 1.2, x, z }); this.play('squeak', { vol: 0.6, rate: 0.9, x, z, delay: 0.15 }); this.tone([587.3, 440, 293.7], 0.14, 'triangle', 0.12); }
   powerTick() { this.blip(1174.7, 0.05, 0.05); }
   powerEnd() { this.tone([880, 587.3], 0.08, 'triangle', 0.08); }
 
@@ -4348,8 +4478,8 @@ class SurgeDirector {
     if (run.waveLeft <= 0 || player.hp < player.maxHp * S.relief) return null;
     const speed = 1 + Math.min(S.speedMax, S.speedUp * (run.wave - 1)) + S.heat.speed * (run.heat - 1);
     if (run.wave >= 2 && (this.waveT -= dt) <= 0 && !this.waves.w) {
-      this.waveT = Math.max(15, WAVE.every - 2 * run.wave);
-      const n = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(Math.max(30, Math.min(220, (30 + 8 * run.wave) * run.heat + this.kps * 2))));
+      this.waveT = Math.max(run.wave >= S.lateFrom ? WAVE.lateEvery : 15, WAVE.every - 2 * run.wave);
+      const n = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(Math.max(30, Math.min(WAVE.cap + WAVE.capUp * Math.max(0, run.wave - S.lateFrom + 1), (30 + 8 * run.wave) * run.heat + this.kps * 2))));
       if (n >= 15) { run.waveLeft -= n; this.waves.launch(world, player, n, speed); }
     }
     if ((this.t -= dt) > 0) return null;
@@ -4357,7 +4487,8 @@ class SurgeDirector {
     const size = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round((S.size + S.perRound * run.wave) * run.heat + this.kps * SURGE.pace));
     if (size < 1) return null;
     run.waveLeft -= size;
-    return this.surge(world, world.nests, player, size, speed, run.wave >= 2 ? 0.5 : 0);
+    const late = run.wave >= S.lateFrom;
+    return this.surge(world, world.nests, player, size, speed, late ? S.late : run.wave >= 2 ? S.ground : 0, true, late ? S.lateRing : SURGE.ring);
   }
 
   // Hunting rats stuck far away come back up near you in the next surge instead of holding the rat cap.
@@ -4374,13 +4505,13 @@ class SurgeDirector {
   // Picks the nests nearest you, one on the far side of you if there is one, and splits `size` rats between them.
   // A `ground` share bursts up through the street in a ring round you instead, from three sides at once.
   // round: these rats come out of the round's count, so any the rat cap holds back go back into it.
-  surge(world, nests, player, size, speed, ground, round = true) {
+  surge(world, nests, player, size, speed, ground, round = true, ring = SURGE.ring) {
     const p = player.pos, [lo, hi] = SURGE.near;
     const up = Math.round(size * ground);
     if (up > 0) {
       const holes = [], a0 = Math.random() * 6.28;
       for (let k = 0; k < 3; k++) for (let tries = 0; tries < 8; tries++) {
-        const a = a0 + (k * 6.28) / 3 + (Math.random() - 0.5) * 0.8, d = SURGE.ring[0] + Math.random() * (SURGE.ring[1] - SURGE.ring[0]);
+        const a = a0 + (k * 6.28) / 3 + (Math.random() - 0.5) * 0.8, d = ring[0] + Math.random() * (ring[1] - ring[0]);
         const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
         if (x < 2 || z < 2 || x > world.W - 2 || z > world.D - 2) continue;
         const c = world.cellOf(x, z);
@@ -4391,7 +4522,8 @@ class SurgeDirector {
       for (const h of holes) this.open(h, Math.ceil(up / holes.length), speed, round);
       if (holes.length) size -= up;
     }
-    const byDist = nests.map((n) => [n, Math.hypot(n.x - p.x, n.z - p.z)]).filter(([, d]) => d > 8).sort((a, b) => a[1] - b[1]);
+    // Nests behind a closed gate can't reach you, so they stay shut.
+    const byDist = nests.filter((n) => world.dist[world.cellOf(n.ax, n.az)] < 1e9).map((n) => [n, Math.hypot(n.x - p.x, n.z - p.z)]).filter(([, d]) => d > 8).sort((a, b) => a[1] - b[1]);
     if (!byDist.length) return null;
     const inRing = byDist.filter(([, d]) => d >= lo && d <= hi);
     const pool = (inRing.length >= 2 ? inRing : byDist).map(([n]) => n);
@@ -4664,13 +4796,13 @@ const row = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
 // selected item with its buy button on the right. onChange runs after every purchase.
 function createShop(save, onChange, guns) {
   const $ = (id) => document.getElementById(id);
-  const view = new ShopView(GUNS.map((g) => ({ key: 'gun:' + g.id, model: guns[GUN_MODEL[g.id]] })));
+  const view = new ShopView(SHOP_GUNS.map((g) => ({ key: 'gun:' + g.id, model: guns[GUN_MODEL[g.id]] })));
   $('shopView').querySelector('.svart').prepend(view.canvas);
   let tab = 'gun', sel = 'nail', item = 'gun:nail', popKey = null;
   const upLvl = (id) => save.nailUp[id] || 0;
   // Every gun, upgrade level and gear level you've already been shown as affordable.
   const seen = new Set();
-  const gun = () => GUNS.find((x) => x.id === sel);
+  const gun = () => SHOP_GUNS.find((x) => x.id === sel);
 
   // Price and state of one shop entry: { name, desc, lvl, max, cost, can, done }.
   function entry(key) {
@@ -4680,7 +4812,7 @@ function createShop(save, onChange, guns) {
       return { name: 'Rat Poison', desc: `${POISON.pack} bait trays. Throw one where you aim: rats nearby leave you to eat it and drop dead.`, cost: POISON.price, done: n >= POISON.carry, can: n < POISON.carry && m >= POISON.price };
     }
     if (kind === 'gun') {
-      const g = GUNS.find((x) => x.id === id), has = save.owned[id];
+      const g = SHOP_GUNS.find((x) => x.id === id), has = save.owned[id];
       return { name: g.name, desc: g.blurb, cost: g.price, done: has, can: !has && m >= g.price };
     }
     if (kind === 'up') {
@@ -4694,7 +4826,7 @@ function createShop(save, onChange, guns) {
   function stats(key) {
     const [kind, id] = key.split(':');
     if (kind === 'gun') {
-      const s = gunStats(GUNS.find((x) => x.id === id), save.nailUp);
+      const s = gunStats(SHOP_GUNS.find((x) => x.id === id), save.nailUp);
       return row('Fire rate', `${s.rate.toFixed(1)}/s`) + row('Magazine', s.mag) + row('Nails per shot', s.pellets) + row('Goes through', `${s.pierce} rats`);
     }
     const e = entry(key);
@@ -4708,7 +4840,7 @@ function createShop(save, onChange, guns) {
     return e.done ? row(label, now) : row(label, `${now} <i>→</i> <em>${f(gearStats({ ...save.up, [id]: e.lvl + 1 }))}</em>`);
   }
 
-  const keysFor = (t) => t === 'gun' ? GUNS.map((g) => 'gun:' + g.id) : t === 'up' ? GUN_UPS.map((u) => 'up:' + u.id) : ['gear:poison', ...GEAR_UPS.map((u) => 'gear:' + u.id)];
+  const keysFor = (t) => t === 'gun' ? SHOP_GUNS.map((g) => 'gun:' + g.id) : t === 'up' ? GUN_UPS.map((u) => 'up:' + u.id) : ['gear:poison', ...GEAR_UPS.map((u) => 'gear:' + u.id)];
   // Poison is always buyable, so it only counts as a deal worth flagging when you've run out.
   const tabHasDeal = (t) => keysFor(t).some((k) => entry(k).can && (k !== 'gear:poison' || save.poison === 0));
   // What's worth flagging outside the shop: guns, upgrades and gear you can afford (poison is always buyable).
@@ -4720,7 +4852,7 @@ function createShop(save, onChange, guns) {
     $('sMoney').textContent = `$${save.money}`;
     for (const b of $('sTabs').children) { b.classList.toggle('on', b.dataset.tab === tab); b.classList.toggle('deal', tabHasDeal(b.dataset.tab)); }
     $('sGuns').classList.toggle('hidden', tab !== 'up');
-    $('sGuns').innerHTML = GUNS.map((g) => `<button class="chip${g.id === sel ? ' on' : ''}" data-gun="${g.id}" ${save.owned[g.id] ? '' : 'disabled'}>
+    $('sGuns').innerHTML = SHOP_GUNS.map((g) => `<button class="chip${g.id === sel ? ' on' : ''}" data-gun="${g.id}" ${save.owned[g.id] ? '' : 'disabled'}>
       <img src="${art('gun:' + g.id)}" alt="">${g.short}</button>`).join('');
     $('sTiles').innerHTML = keysFor(tab).map((k) => {
       const e = entry(k), price = e.done ? (k.startsWith('gun') ? 'OWNED' : k === 'gear:poison' ? 'FULL' : 'MAX') : `$${e.cost}`;
@@ -4753,7 +4885,7 @@ function createShop(save, onChange, guns) {
   }
   function setTab(t) {
     tab = t;
-    if (t === 'up' && !save.owned[sel]) sel = GUNS.find((g) => save.owned[g.id]).id;
+    if (t === 'up' && !save.owned[sel]) sel = SHOP_GUNS.find((g) => save.owned[g.id]).id;
     if (!keysFor(t).includes(item)) item = keysFor(t)[0]; render(); }
 
   $('shopPanel').addEventListener('click', (e) => {
@@ -7162,7 +7294,7 @@ class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (mode !== 'play') { if (e.code === 'KeyP') a.togglePause(); return; }
       this.keys[e.code] = true;
-      const d = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 }[e.code];
+      const d = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 }[e.code];
       if (d !== undefined) a.pickGun(d);
       const act = { KeyP: a.togglePause, KeyB: a.openShop, KeyQ: a.spray, KeyE: a.poison, KeyN: a.skip, KeyT: a.toggleAuto, KeyM: a.toggleSound, KeyR: a.reload, KeyF: a.ult, KeyG: a.altar }[e.code];
       if (act) act();
@@ -7270,19 +7402,117 @@ class Input {
     $('btnPause').addEventListener('click', a.togglePause);
     $('btnShop').addEventListener('click', (e) => { e.stopPropagation(); a.openShop(); });
     tap('spray', a.spray); tap('poison', a.poison); tap('btnSkip', a.skip); tap('btnAuto', a.toggleAuto);
-    tap('ult', a.ult); tap('altar', a.altar);
+    tap('ult', a.ult); tap('altar', a.altar); tap('act', a.altar);
+  }
+}
+
+// ---- career.js ----
+// Lasting progression: rank (XP kept between runs), three daily contracts and gun paints unlocked by rank. Power
+// still resets every run; this is only what you carry: a number that grows, today's jobs, and how your guns look.
+
+const RANK_NAMES = ['Trainee', 'Rat Catcher', 'Exterminator', 'Pest Pro', 'Sewer Hunter', 'Vermin Slayer', 'Plague Doctor', 'Rat Reaper', 'King Breaker', 'Street Legend'];
+// XP from rank n to n+1.
+const needFor = (n) => 800 + 400 * n;
+
+// Each run pays: per kill, per round you got past, per Rat King slain.
+const XP = { kill: 1, round: 60, king: 250 };
+
+// Paints for the shop guns; `rank` unlocks each.
+const SKINS = [
+  { id: 'factory', name: 'Factory', rank: 1, hex: 0 },
+  { id: 'hazard', name: 'Hazard', rank: 3, hex: 0xf2c230 },
+  { id: 'toxic', name: 'Toxic', rank: 5, hex: 0x4dff4d },
+  { id: 'blood', name: 'Blood', rank: 7, hex: 0xc0141c },
+  { id: 'gold', name: 'Gold', rank: 10, hex: 0xffc83a },
+  { id: 'chrome', name: 'Chrome', rank: 13, hex: 0xe4ecf4 },
+  { id: 'neon', name: 'Neon', rank: 16, hex: 0xff3df2 },
+];
+
+// Contract kinds: what the run counts (`stat` on the run), whether progress adds up across runs or is a best in one
+// run (`best`), goals by tier, and the line shown.
+const KINDS = {
+  kill: { stat: 'kills', goals: [400, 900, 1600], text: (g) => `Kill ${g.toLocaleString()} rats` },
+  round: { stat: 'wave', best: true, goals: [6, 9, 12], text: (g) => `Reach round ${g}` },
+  king: { stat: 'kingsSlain', goals: [1, 2, 3], text: (g) => `Slay ${g} Rat King${g > 1 ? 's' : ''}` },
+  crate: { stat: 'crates', goals: [2, 4, 6], text: (g) => `Roll the crate ${g} times` },
+  gate: { stat: 'gatesOpened', goals: [1, 3, 5], text: (g) => `Open ${g} gate${g > 1 ? 's' : ''}` },
+  power: { stat: 'powers', goals: [3, 6, 10], text: (g) => `Grab ${g} power-ups` },
+  gold: { stat: 'golds', goals: [2, 4, 7], text: (g) => `Catch ${g} golden rats` },
+};
+const PAY = [400, 650, 900];
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+// Same three contracts for everyone on a given local calendar day.
+function dayRand(day) {
+  let h = 2166136261;
+  for (const ch of day) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+}
+
+class Career {
+  constructor(save) { this.save = save; this.daily(); }
+
+  rank(xp = this.save.xp) {
+    let n = 1, left = xp;
+    while (left >= needFor(n)) { left -= needFor(n); n++; }
+    return { n, name: RANK_NAMES[Math.min(n, RANK_NAMES.length) - 1] + (n > RANK_NAMES.length ? ` ${n - RANK_NAMES.length + 1}` : ''), into: left, need: needFor(n) };
+  }
+
+  skins() { const r = this.rank().n; return SKINS.map((s) => ({ ...s, open: r >= s.rank })); }
+  skinHex() { const s = SKINS.find((k) => k.id === this.save.skin); return s && this.rank().n >= s.rank ? s.hex : 0; }
+
+  // Today's contracts (new ones each day).
+  daily() {
+    const s = this.save, day = today();
+    if (s.contracts?.day === day) return s.contracts.list;
+    const R = dayRand(day), ids = Object.keys(KINDS), list = [];
+    while (list.length < 3) {
+      const id = ids.splice((R() * ids.length) | 0, 1)[0], tier = (R() * 3) | 0;
+      list.push({ id, goal: KINDS[id].goals[tier], have: 0, xp: PAY[tier], done: false });
+    }
+    s.contracts = { day, list };
+    return list;
+  }
+
+  // A run starts: progress so far is the base the run adds to.
+  begin() { this.list = this.daily(); this.base = this.list.map((c) => c.have); this.startXp = this.save.xp; }
+
+  // Every frame of a run: updates each contract from the run's counters. Returns contracts finished just now.
+  sync(run) {
+    if (!this.list) return [];
+    const done = [];
+    this.list.forEach((c, i) => {
+      if (c.done) return;
+      const k = KINDS[c.id], v = run[k.stat] || 0;
+      c.have = Math.min(c.goal, k.best ? Math.max(this.base[i], v) : this.base[i] + v);
+      if (c.have >= c.goal) { c.done = true; this.save.xp += c.xp; done.push(c); }
+    });
+    return done;
+  }
+
+  text(c) { return KINDS[c.id].text(c.goal); }
+
+  // The run is over: pays its XP. Returns what the results screen shows.
+  finish(run) {
+    const start = this.startXp ?? this.save.xp, before = this.rank(start);
+    this.save.xp += run.kills * XP.kill + Math.max(0, run.wave - 1) * XP.round + run.kingsSlain * XP.king;
+    // Contract XP paid during the run counts too, so the shown gain matches the rank bar.
+    const gain = this.save.xp - start;
+    this.list = null;
+    const after = this.rank();
+    return { gain, before, after, unlocked: SKINS.filter((s) => s.rank > before.n && s.rank <= after.n) };
   }
 }
 
 // ---- hud.js ----
 
 const IDS = ['toast', 'hpfill', 'hurt', 'ammoN', 'ammoM', 'ammoNote', 'sprayCd', 'sprayT', 'poisonN', 'poison', 'btnAuto', 'break', 'breakT',
-  'objective', 'bossbar', 'bossfill', 'perf', 'moneyN', 'shopReadyT', 'shopReady', 'btnShop', 'hotbar', 'jobs', 'rTitle', 'rIcon', 'rStats'];
+  'objective', 'bossbar', 'bossfill', 'perf', 'moneyN', 'shopReadyT', 'shopReady', 'btnShop', 'hotbar', 'jobs', 'rTitle', 'rIcon', 'rStats', 'rXp'];
 
 // The in-run HUD, the results screen and the menu. Only draws: the game's state is passed in.
 class Hud {
-  constructor({ touch, sfx, shop, reticle, tally, camera, renderer, save, onPickGun, onStart, onPickClass }) {
-    Object.assign(this, { touch, sfx, shop, reticle, tally, camera, renderer, save });
+  constructor({ touch, sfx, shop, reticle, tally, camera, renderer, save, career, onPickGun, onStart, onPickClass, onPickSkin }) {
+    Object.assign(this, { touch, sfx, shop, reticle, tally, camera, renderer, save, career });
     this.el = {};
     for (const id of IDS) this.el[id] = $(id);
     this.toastT = 0; this.flash = 0; this.nudgeT = 0; this.slowT = 0; this.chimed = null;
@@ -7294,6 +7524,7 @@ class Hud {
     });
     this.el.jobs.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) onStart(b.dataset.mode); });
     $('classes').addEventListener('click', (e) => { const b = e.target.closest('[data-cls]'); if (b) onPickClass(b.dataset.cls); });
+    $('career').addEventListener('click', (e) => { const b = e.target.closest('[data-skin]'); if (b && !b.disabled) onPickSkin(b.dataset.skin); });
     this.credits();
   }
 
@@ -7302,7 +7533,7 @@ class Hud {
   nudgeShop() { this.nudgeT = 3; }
 
   hotbar(tools, idx) {
-    this.el.hotbar.innerHTML = tools.map((t, i) => `<button class="slot${i === idx ? ' on' : ''}" data-i="${i}"><span class="num">${i + 1}</span><img class="si" src="${t.icon || UI_ART['gun_' + t.id]}" alt=""><span class="nm">${t.short}</span></button>`).join('');
+    this.el.hotbar.innerHTML = tools.map((t, i) => `<button class="slot${i === idx ? ' on' : ''}" data-i="${i}"><span class="num">${i + 1}</span><img class="si" src="${t.icon || UI_ART['gun_' + (t.look || t.id)]}"${t.crate ? ` style="filter: drop-shadow(0 0 4px ${t.color})"` : ''} alt=""><span class="nm">${t.short}</span></button>`).join('');
   }
 
   // Every frame of play. Writes go through the memo helpers, so a value that didn't change costs nothing.
@@ -7315,7 +7546,7 @@ class Hud {
     this.flash = Math.max(0, this.flash - dt * 1.5);
     setStyle(el.hurt, 'opacity', String(Math.round(this.flash * 100) / 100));
     const inf = !!gun.special, loaded = inf ? st.mag : arsenal.loaded(gun, st), r = this.ret;
-    r.gun = gun.id; r.spreadPx = Math.tan(inf ? st.spread : arsenal.spreadNow) / Math.tan((this.camera.fov * Math.PI) / 360) * (innerHeight / 2);
+    r.gun = gun.look || gun.id; r.spreadPx = Math.tan(inf ? st.spread : arsenal.spreadNow) / Math.tan((this.camera.fov * Math.PI) / 360) * (innerHeight / 2);
     r.aiming = view.aiming; r.firing = input.firing; r.moving = player.speedNow > 1; r.air = !player.grounded; r.onRat = aimOn > 0;
     r.ammo = loaded / st.mag; r.reload = inf ? -1 : arsenal.reloadFrac(); r.tried = arsenal.tried; r.flash = arsenal.flash; r.mult = streak.mult; r.frenzy = arsenal.frenzy;
     r.count = this.touch && !inf ? loaded : ''; r.mag = st.mag;
@@ -7348,7 +7579,7 @@ class Hud {
     setClass(el.shopReady, 'hidden', !fresh.length); setClass(el.btnShop, 'ready', fresh.length || this.nudgeT > 0);
   }
 
-  results(run, best, record, bestStreak) {
+  results(run, best, record, bestStreak, car) {
     const el = this.el, mins = Math.floor(run.time / 60), secs = String(Math.floor(run.time % 60)).padStart(2, '0');
     el.rTitle.textContent = `Overrun on round ${run.wave}`;
     el.rTitle.className = 'lose';
@@ -7359,10 +7590,17 @@ class Hud {
       (run.poisoned ? `<div><b>${run.poisoned}</b> poisoned</div>` : '') +
       (run.kingsSlain ? `<div><b>${run.kingsSlain}</b> Rat King${run.kingsSlain > 1 ? 's' : ''} slain</div>` : '') +
       `<div><b>$${run.earned}</b> earned</div>`;
+    const up = car && car.after.n > car.before.n;
+    el.rXp.innerHTML = car ? `<div><b>+${car.gain.toLocaleString()} XP</b> · ${up ? `<span class="rup">RANK UP! ${car.after.n} · ${car.after.name}</span>` : `Rank ${car.after.n}`}</div>` +
+      `<i class="xpbar"><s style="width:${Math.round((car.after.into / car.after.need) * 100)}%"></s></i>` +
+      (car.unlocked.length ? `<span class="unl">New paint: ${car.unlocked.map((s) => s.name).join(', ')}</span>` : '') : '';
   }
 
   menu() {
-    const save = this.save;
+    const save = this.save, car = this.career, r = car.rank(), hex = (n) => '#' + n.toString(16).padStart(6, '0');
+    $('career').innerHTML = `<div class="rk"><b>RANK ${r.n}</b><span class="rn">${r.name}</span><i class="xpbar"><s style="width:${Math.round((r.into / r.need) * 100)}%"></s></i><span class="xp">${r.into.toLocaleString()} / ${r.need.toLocaleString()} XP</span></div>` +
+      `<div class="ctr"><span class="lb">Today</span>${car.daily().map((c) => `<span class="c${c.done ? ' done' : ''}">${c.done ? '✓ ' : ''}${car.text(c)} <em>${c.done ? 'done' : `${c.have.toLocaleString()}/${c.goal.toLocaleString()}`} · +${c.xp} XP</em></span>`).join('')}</div>` +
+      `<div class="sks"><span class="lb">Paint</span>${car.skins().map((s) => `<button class="sk${s.id === (save.skin || 'factory') ? ' on' : ''}" data-skin="${s.id}" ${s.open ? '' : 'disabled'} style="--k:${s.hex ? hex(s.hex) : '#8a8f96'}">${s.open ? s.name : `Rank ${s.rank}`}</button>`).join('')}</div>`;
     $('classes').innerHTML = CLASSES.map((c) => `<button class="cls${c.id === save.cls ? ' on' : ''}" data-cls="${c.id}" style="--c:${c.color}">` +
       (UI_ART['cls_' + c.id] ? `<img src="${UI_ART['cls_' + c.id]}" alt="">` : `<b class="ph">${c.name[0]}</b>`) +
       `<span class="cn">${c.name}</span><span class="cr">${c.role}</span><span class="cu">Ult: ${c.ult.name}</span></button>`).join('');
@@ -7524,6 +7762,326 @@ class Powerups {
   }
 }
 
+// ---- gates.js ----
+
+const REACH = 5;
+const SINK = 0.9;
+
+// The chain-link mesh: a diamond lattice on transparent, tiled along the fence.
+function linkTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  g.strokeStyle = '#b9bec4'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke();
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// The sign on each gate: hazard stripes, the area's name and its price.
+function signTexture(name, price) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 192;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#111'; g.fillRect(0, 0, 512, 192);
+  for (let x = -192; x < 512; x += 48) { g.fillStyle = '#f2c230'; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 24, 0); g.lineTo(x + 24 + 30, 30); g.lineTo(x + 30, 30); g.fill(); g.beginPath(); g.moveTo(x, 162); g.lineTo(x + 24, 162); g.lineTo(x + 54, 192); g.lineTo(x + 30, 192); g.fill(); }
+  g.fillStyle = '#f2c230'; g.font = 'bold 54px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(name.toUpperCase(), 256, 76);
+  g.fillStyle = '#7dff6a'; g.font = 'bold 46px Impact, "Arial Black", sans-serif';
+  g.fillText(`$${price.toLocaleString()}`, 256, 128);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Paid gates (CoD's doors): a price-signed chain-link fence walls off each part of the map past the start. G pays;
+// the fence sinks and rats come from there too. world.gates holds the lines and world.openGate opens one.
+class Gates {
+  constructor(scene, sfx, fx) {
+    this.scene = scene; this.sfx = sfx; this.fx = fx;
+    this.group = new THREE.Group(); scene.add(this.group);
+    this.link = linkTexture();
+    this.post = new THREE.MeshLambertMaterial({ color: 0x3a3d42 });
+    this.list = []; this.sinking = [];
+  }
+
+  // A fresh street: fences for every gate in it (all opened at once in the stress test).
+  build(world, openAll) {
+    this.dispose();
+    this.world = world;
+    for (const g of world.gates) {
+      const b = g.box, len = g.along === 'x' ? b.x1 - b.x0 : b.z1 - b.z0, h = b.y1;
+      const obj = new THREE.Group();
+      obj.position.set((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2);
+      if (g.along === 'z') obj.rotation.y = Math.PI / 2;
+      const tex = this.link.clone(); tex.repeat.set(len / 1.4, h / 1.4); tex.needsUpdate = true;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, h), new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide }));
+      mesh.position.y = h / 2; obj.add(mesh);
+      for (let s = -len / 2; s <= len / 2 + 0.01; s += len / Math.max(1, Math.round(len / 6))) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, h + 0.4, 0.3), this.post); p.position.set(s, (h + 0.4) / 2, 0); obj.add(p);
+      }
+      for (const y of [h, 0.3]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.18), this.post); rail.position.y = y; obj.add(rail); }
+      // Signs on both faces, at eye height in the middle of the fence.
+      const sign = new THREE.MeshBasicMaterial({ map: signTexture(g.name, g.price) });
+      for (const side of [1, -1]) {
+        const s = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 2.0), sign);
+        s.position.set(0, 4.6, side * 0.2); if (side < 0) s.rotation.y = Math.PI; obj.add(s);
+      }
+      this.group.add(obj);
+      this.list.push({ g, obj, x: obj.position.x, sinkT: 0 });
+      if (openAll) { world.openGate(g); obj.visible = false; }
+    }
+  }
+
+  dispose() {
+    for (const e of this.list) {
+      this.group.remove(e.obj);
+      e.obj.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== this.post) { o.material.map?.dispose(); o.material.dispose(); } } });
+    }
+    this.list = []; this.sinking = [];
+  }
+
+  // The closed gate within reach of a point, or null.
+  near(p) {
+    for (const e of this.list) {
+      if (e.g.open) continue;
+      const b = e.g.box, dx = Math.max(b.x0 - p.x, 0, p.x - b.x1), dz = Math.max(b.z0 - p.z, 0, p.z - b.z1);
+      if (Math.hypot(dx, dz) < REACH) return e.g;
+    }
+    return null;
+  }
+
+  // Pays and opens a gate: true when it opened.
+  buy(g, money, pay) {
+    if (money < g.price) { this.sfx.dry(); return false; }
+    pay(g.price);
+    this.world.openGate(g);
+    const e = this.list.find((q) => q.g === g);
+    this.sinking.push(e);
+    const b = g.box, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
+    this.sfx.gateOpen(x, z);
+    for (let k = -2; k <= 2; k++) this.fx.burst(g.along === 'x' ? x + k * 12 : x, 0.4, g.along === 'x' ? z : z + k * 5, 14, 0.42, 0.38, 0.33, 6, 6);
+    return true;
+  }
+
+  // The fence of a bought gate sinks into the street.
+  update(dt) {
+    for (let k = this.sinking.length - 1; k >= 0; k--) {
+      const e = this.sinking[k];
+      e.sinkT += dt;
+      const t = Math.min(1, e.sinkT / SINK);
+      e.obj.position.y = -(e.g.box.y1 + 0.5) * t * t;
+      e.obj.position.x = e.x + (Math.random() - 0.5) * 0.04 * (1 - t);
+      if (t >= 1) { e.obj.visible = false; this.sinking.splice(k, 1); }
+    }
+  }
+}
+
+// ---- crate.js ----
+
+const CW = 1.4, CL = 2.8, CH = 1.3, CURB_Y = 0.5;
+// Each gun the crate can hand out: the held model it shows, painted toward the gun's colour (shop guns unpainted).
+const CRATE_SHOWS = { scatter: ['shotgun'], mini: ['minigun'], rail: ['nailgun', 0xff4a6a, 2.2], rattler: ['nailgun', 0xb06aff], hot: ['shotgun', 0xff6a1a], sprinkler: ['minigun', 0x5affc8] };
+
+function crateSide(top) {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#3b2a1a'; g.fillRect(0, 0, 256, 128);
+  for (let y = 0; y < 128; y += 32) { g.fillStyle = y % 64 ? '#46321f' : '#3f2c1b'; g.fillRect(0, y + 2, 256, 28); }
+  g.strokeStyle = '#1c130b'; g.lineWidth = 6; g.strokeRect(3, 3, 250, 122);
+  if (!top) { g.beginPath(); g.moveTo(6, 6); g.lineTo(250, 122); g.moveTo(250, 6); g.lineTo(6, 122); g.lineWidth = 8; g.strokeStyle = '#2a1d10'; g.stroke(); }
+  g.fillStyle = '#5ad8ff'; g.font = 'bold 92px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = '#5ad8ff'; g.shadowBlur = 18;
+  g.fillText('?', 70, 68); g.fillText('?', 186, 68);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function crateGlow() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.3)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
+
+// The mystery crate (CoD's box) on a sidewalk: pay to roll a random gun, which floats up for you to take. Now and then
+// a rat runs off with it instead (money back) and it turns up somewhere else on the open map. `onTake(id)` gives the gun.
+class Crate {
+  constructor(scene, sfx, fx, guns) {
+    this.sfx = sfx; this.fx = fx; this.onTake = null;
+    this.root = new THREE.Group(); this.root.visible = false; scene.add(this.root);
+    const side = new THREE.MeshLambertMaterial({ map: crateSide(false) }), top = new THREE.MeshLambertMaterial({ map: crateSide(true) });
+    const dark = new THREE.MeshLambertMaterial({ color: 0x1c130b });
+    // Front (+x, the street) and back show the long face; the ends stay plain dark wood.
+    const body = new THREE.Mesh(new THREE.BoxGeometry(CW, CH - 0.15, CL), [side, side, dark, dark, dark, dark]);
+    body.position.y = (CH - 0.15) / 2; this.root.add(body);
+    // The lid hinges on its back edge (against the building).
+    this.hinge = new THREE.Group(); this.hinge.position.set(-CW / 2, CH - 0.15, 0); this.root.add(this.hinge);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(CW + 0.08, 0.15, CL + 0.08), [dark, dark, top, dark, dark, dark]);
+    lid.position.set(CW / 2, 0.075, 0); this.hinge.add(lid);
+    const add = THREE.AdditiveBlending;
+    this.beamMat = new THREE.MeshBasicMaterial({ color: 0x5ad8ff, transparent: true, opacity: 0.16, blending: add, depthWrite: false, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.1, 36, 16, 1, true), this.beamMat);
+    beam.position.y = 18; this.root.add(beam);
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: crateGlow(), color: 0x5ad8ff, blending: add, depthWrite: false, transparent: true, opacity: 0.8 }));
+    this.glow.scale.setScalar(5); this.glow.position.y = CH; this.root.add(this.glow);
+    // One display model per gun it can give, floating over the open crate.
+    this.show = {};
+    for (const [id, [model, tint, long]] of Object.entries(CRATE_SHOWS)) {
+      const g = tint ? tintedGun(guns[model], tint) : guns[model].clone();
+      g.scale.set(2.4, 2.4, 2.4 * (long ? 1.4 : 1)); g.visible = false;
+      this.root.add(g); this.show[id] = g;
+    }
+    this.box = { x0: 0, x1: 0, y0: 0, y1: CURB_Y + CH, z0: 0, z1: 0, kind: 'furn' };
+  }
+
+  // A fresh street: find sidewalk spots in each block and set the crate down in the starting one.
+  reset(world, on) {
+    this.world = world; this.state = 'off'; this.root.visible = false;
+    for (const id in this.show) this.show[id].visible = false;
+    const sol = world.solids.indexOf(this.box);
+    if (sol >= 0) world.solids.splice(sol, 1);
+    if (!on) return;
+    this.rolls = 0; this.moveAt = this.nextMove(); this.spots = this.findSpots(world);
+    const start = this.spots.filter((s) => s.block === 0);
+    this.place(start[(world.rand() * start.length) | 0] || this.spots[0]);
+    world.solids.push(this.box);
+  }
+
+  nextMove() { const [a, b] = CRATE.moveAfter; return a + Math.floor(Math.random() * (b - a + 1)); }
+
+  // Sidewalk spots along both building lines clear of every prop and far enough from every gate that G at the crate
+  // never buys the gate instead, tagged with the gated block they're in.
+  findSpots(world) {
+    const out = [], g = world.gates, zn = g[0].z, zf = g[2].z, m = REACH + CRATE.reach;
+    for (const left of [true, false]) {
+      for (let z = 24; z < world.D - 12; z += 3) {
+        const x = left ? 12 + 0.3 + CW / 2 : 72 - 0.3 - CW / 2;
+        const b = { x0: x - CW / 2, x1: x + CW / 2, z0: z - CL / 2 - 0.4, z1: z + CL / 2 + 0.4 };
+        if (g.some(({ box: q }) => q.x0 - m < b.x1 && q.x1 + m > b.x0 && q.z0 - m < b.z1 && q.z1 + m > b.z0)) continue;
+        if (world.solids.some((s) => s !== this.box && s.y1 > CURB_Y + 0.05 && s.x0 < b.x1 && s.x1 > b.x0 && s.z0 < b.z1 && s.z1 > b.z0)) continue;
+        out.push({ x, z, left, block: z < zn ? 0 : z < zf ? 1 : 2 });
+      }
+    }
+    return out;
+  }
+
+  place(s) {
+    this.spot = s; this.state = 'idle'; this.lid = 0; this.root.visible = true; this.root.scale.setScalar(1);
+    this.root.position.set(s.x, CURB_Y, s.z); this.root.rotation.y = s.left ? 0 : Math.PI;
+    const b = this.box;
+    b.x0 = s.x - CW / 2; b.x1 = s.x + CW / 2; b.z0 = s.z - CL / 2; b.z1 = s.z + CL / 2;
+  }
+
+  // In reach of the crate (from the street side or on top of it).
+  near(p) {
+    if (this.state === 'off' || this.state === 'rolling' || this.state === 'moving') return false;
+    const b = this.box, dx = Math.max(b.x0 - p.x, 0, p.x - b.x1), dz = Math.max(b.z0 - p.z, 0, p.z - b.z1);
+    return Math.hypot(dx, dz) < CRATE.reach;
+  }
+
+  // What the G prompt says here, or ''.
+  prompt() {
+    if (this.state === 'idle') return `Mystery Crate · $${CRATE.price}`;
+    if (this.state === 'offer') return `Take ${GUNS.find((g) => g.id === this.result).name}`;
+    return '';
+  }
+
+  // G at the crate: pays for a roll, or takes the gun on offer. owned: the guns you have now.
+  use(money, pay, owned) {
+    if (this.state === 'offer') {
+      const id = this.result;
+      this.close();
+      this.onTake?.(id);
+      return;
+    }
+    if (this.state !== 'idle') return;
+    if (money < CRATE.price) { this.sfx.dry(); return; }
+    pay(CRATE.price);
+    const pool = Object.entries(CRATE.pool).filter(([id]) => !owned[id]);
+    let w = 0; for (const [, k] of pool) w += k;
+    let r = Math.random() * w; this.result = pool[0][0];
+    for (const [id, k] of pool) if ((r -= k) <= 0) { this.result = id; break; }
+    this.rolls++;
+    this.onRoll?.();
+    this.stolen = this.rolls >= this.moveAt && this.spots.length > 1;
+    this.cycle = pool.map(([id]) => id);
+    this.state = 'rolling'; this.t = 0; this.swapT = 0; this.shown = null;
+    this.sfx.crateOpen(this.spot.x, this.spot.z);
+  }
+
+  close() {
+    this.state = 'idle';
+    if (this.shown) this.show[this.shown].visible = false;
+    this.shown = null;
+  }
+
+  showGun(id) {
+    if (this.shown) this.show[this.shown].visible = false;
+    this.shown = id;
+    if (id) this.show[id].visible = true;
+  }
+
+  // reachable(x, z): the street there is open to you (behind no closed gate).
+  update(dt, time, reachable) {
+    if (this.state === 'off') return;
+    const opening = this.state === 'rolling' || this.state === 'offer';
+    this.lid += ((opening ? 1 : 0) - this.lid) * Math.min(1, dt * 8);
+    this.hinge.rotation.z = this.lid * 1.9;
+    this.glow.material.opacity = 0.5 + 0.3 * Math.sin(time * 3) + this.lid * 0.4;
+    this.beamMat.opacity = 0.12 + 0.1 * this.lid;
+    const g = this.shown && this.show[this.shown];
+    if (this.state === 'rolling') {
+      this.t += dt;
+      // Swaps slow down toward the end, like a slot reel.
+      const k = this.t / CRATE.roll;
+      if ((this.swapT -= dt) <= 0 && k < 1) {
+        this.swapT = 0.06 + k * k * 0.3;
+        const pick = this.cycle.filter((id) => id !== this.shown);
+        const next = this.cycle.length > 1 ? pick[(Math.random() * pick.length) | 0] : this.cycle[0];
+        this.showGun(next);
+        this.sfx.crateTick(k);
+      }
+      if (k >= 1) {
+        if (this.stolen) return this.steal(reachable);
+        this.showGun(this.result); this.state = 'offer'; this.t = CRATE.offer;
+        this.sfx.crateDone(this.spot.x, this.spot.z);
+      }
+    } else if (this.state === 'offer') {
+      if ((this.t -= dt) <= 0) this.close();
+    } else if (this.state === 'moving') {
+      this.t += dt;
+      // Sinks into the sidewalk, then rises at its new spot.
+      const k = this.t;
+      if (k < 1) this.root.scale.setScalar(1 - k * 0.999);
+      else if (!this.moved) { this.moved = true; this.place(this.dest); this.state = 'moving'; this.root.scale.setScalar(0.001); this.fx.burst(this.dest.x, 1, this.dest.z, 30, 0.35, 0.85, 1, 8, 6); this.sfx.crateOpen(this.dest.x, this.dest.z); }
+      else if (k < 1.6) this.root.scale.setScalar(Math.min(1, (k - 1) / 0.6));
+      else { this.root.scale.setScalar(1); this.state = 'idle'; }
+    }
+    if (g && this.state !== 'moving') {
+      g.position.set(0, 1.3 + this.lid * 1.1 + Math.sin(time * 2.4) * 0.08, 0);
+      g.rotation.y = this.state === 'offer' ? Math.sin(time * 1.3) * 0.5 : 0;
+    }
+  }
+
+  // The roll comes up rat: it runs off with the crate. Money back; the crate turns up elsewhere you can reach.
+  steal(reachable) {
+    this.showGun(null);
+    this.rolls = 0; this.moveAt = this.nextMove();
+    const others = this.spots.filter((s) => s !== this.spot && Math.abs(s.z - this.spot.z) > 20 && reachable(s.x + (s.left ? 3 : -3), s.z));
+    this.dest = others.length ? others[(Math.random() * others.length) | 0] : this.spot;
+    this.state = 'moving'; this.t = 0; this.moved = false;
+    this.fx.burst(this.spot.x, 1, this.spot.z, 30, 0.45, 0.4, 0.35, 8, 6);
+    this.sfx.crateRat(this.spot.x, this.spot.z);
+    this.onSteal?.();
+  }
+}
+
 // ---- main.js ----
 
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -7534,6 +8092,7 @@ for (const img of document.querySelectorAll('[data-art]')) img.src = UI_ART[img.
 
 const save = loadSave();
 const persist = () => persistSave(save);
+const career = new Career(save);
 
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !touch, powerPreference: 'high-performance' });
@@ -7571,6 +8130,7 @@ const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
 const powers = new Powerups(scene, sfx, $('powers'));
+const gates = new Gates(scene, sfx, fx);
 const poison = new Poison(scene);
 rats.baits = poison.baits;
 poison.onLand = (b) => {
@@ -7583,13 +8143,24 @@ const waveBody = new WaveBody(scene);
 const player = new Player(scene);
 const view = new FirstPersonCamera(camera);
 const vm = new Viewmodel(kit.guns);
+const crate = new Crate(scene, sfx, fx, kit.guns);
+// A crate gun replaces the one you had from the crate; a shop gun from it is just yours (no need to buy it).
+crate.onTake = (id) => {
+  const g = GUNS.find((x) => x.id === id);
+  if (g.crate) for (const o of GUNS) if (o.crate) save.owned[o.id] = false;
+  save.owned[id] = true; arsenal.ammo[id] = undefined;
+  toolIdx = ownedGuns().indexOf(g); buildHotbar();
+  hud.toast(g.name.toUpperCase()); sfx.tier(2);
+};
+crate.onRoll = () => { run.crates++; };
+crate.onSteal = () => { save.money += CRATE.price; hud.toast('A RAT RAN OFF WITH THE CRATE!'); };
 const gfx = new GunFX(scene, vm.scene, sfx);
 gfx.groundAt = fx.groundAt; gfx.eye = view.eye; fx.gore = gfx; arsenal.gfx = gfx;
 const biter = new BiterDirector(scene, rats, sfx, gfx, kit.rat, spawnFar);
 const onyou = new OnYou(vm.root, kit.rat, $('dmg'), $('claw'), $('btnJump'), $('gnaw'));
 const cp = new ClassPlay({ scene, rats, fx, sfx, arsenal, vm, view, night, gfx, touch });
 // How hard each gun jolts the view: up, sideways, FOV punch.
-const PUNCH = { nail: [0.5, 0.3, 0], scatter: [2.6, 1, 5], mini: [0.3, 0.5, 0] };
+const PUNCH = { nail: [0.5, 0.3, 0], scatter: [2.6, 1, 5], mini: [0.3, 0.5, 0], rail: [3.2, 0.6, 6] };
 const shotDir = new THREE.Vector3(0, 0, -1), shotRight = new THREE.Vector3(1, 0, 0);
 const wandTip = new THREE.Vector3(), wandDir = new THREE.Vector3();
 // First person hides your body from the camera, but it still casts its shadow (layer 1 is shadow-only).
@@ -7640,7 +8211,7 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
 let clock = 0;
 biter.onHurt = (k) => hud.hurt(k);
 waves.onHit = (kx, kz, k) => {
-  if (!run.god) { player.hp -= WAVE.hit * k; player.lastHurt = clock; }
+  if (!run.god) { player.hp -= WAVE.hit * k * (1 + WAVE.hitUp * Math.max(0, run.wave - SURGE.survival.lateFrom + 1)); player.lastHurt = clock; }
   player.knock(kx * WAVE.knock, kz * WAVE.knock, 30);
   run.thrownAt = run.time;
   view.shake = 2.5;
@@ -7678,6 +8249,7 @@ function summonKing() {
   for (let k = 0; k < 40; k++) {
     const a = Math.random() * 6.28, d = 30 + Math.random() * 12, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
     if ([[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]].some(([ox, oz]) => !king.free(world, x + ox, z + oz))) continue;
+    if (world.dist[world.cellOf(x, z)] >= 1e9) continue;
     // Up in open street with a clear view of you, so you see him rise.
     king.x = x; king.z = z;
     if (k < 30 && !king.clear(world, p.x, p.z)) continue;
@@ -7735,6 +8307,8 @@ function startRun(kind) {
   const seed = kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
+  gates.build(world, kind === 'stress');
+  crate.reset(world, kind === 'survival');
   fx.clear(); gfx.clear(); gas.clear(); powers.reset(); poison.clear(); arsenal.reset(); tally.clear(); streak.reset(); multi.reset(); night.reset();
   rats.escaped = 0; biter.reset(); onyou.clear();
   if (king) king.remove();
@@ -7744,7 +8318,9 @@ function startRun(kind) {
   player.reset(world.spawn.x, world.spawn.z, maxHp());
   world.updateFlow(player.pos.x, player.pos.z);
   cp.reset(save.cls, world, kind);
-  run = { kind, spec, kills: 0, earned: 0, time: 0, wave: 0, waveLeft: 0, stompAt: -9, thrownAt: -9, god: kind === 'stress', simMs: 0, air: 0, golds: 0, poisoned: 0, goldT: GOLD.every[1], kingN: 0, kingsSlain: 0, heat: 1, bossUp: false, kingRound: 0, cardsDue: 0, cleared: 0, baitKills: 0, samples: 0, winds: 0 };
+  vm.setSkin(career.skinHex());
+  run = { kind, spec, kills: 0, earned: 0, time: 0, wave: 0, waveLeft: 0, stompAt: -9, thrownAt: -9, god: kind === 'stress', simMs: 0, air: 0, golds: 0, poisoned: 0, goldT: GOLD.every[1], kingN: 0, kingsSlain: 0, heat: 1, bossUp: false, kingRound: 0, cardsDue: 0, cleared: 0, baitKills: 0, samples: 0, winds: 0, crates: 0, gatesOpened: 0, powers: 0 };
+  if (kind === 'survival') career.begin();
   if (kind === 'stress') for (let k = 0; k < 1000; k++) spawnFar(HUNT);
   waves.reset(run); surges.reset();
   $('btnAuto').classList.toggle('hidden', kind !== 'survival');
@@ -7770,13 +8346,16 @@ function endRun() {
   if (record) save.bestStreak = streak.best;
   persist();
   music.advance();
-  hud.results(run, streak.best, record, save.bestStreak || 0);
+  const car = run.kind === 'survival' ? career.finish(run) : null;
+  persist();
+  hud.results(run, streak.best, record, save.bestStreak || 0, car);
   $('rCards').innerHTML = heldHTML(deck);
   $('result').classList.remove('hidden');
 }
 
 function quitToMenu() {
   mode = 'menu';
+  career.list = null;
   waves.end(); persist();
   if (king) king.remove();
   input.unlockMouse();
@@ -7829,7 +8408,7 @@ function openShop() {
   if (mode !== 'play') return;
   mode = 'shop';
   input.release(true); input.unlockMouse();
-  shop.open(gun.special ? null : gun.id);
+  shop.open(gun.special || gun.crate ? null : gun.id);
 }
 function closeShop() {
   shop.close();
@@ -7859,16 +8438,18 @@ const input = new Input({
   canvas: $('c'), touch, sfx, view, getMode: () => mode,
   actions: {
     shopOpen: () => shop.isOpen, closeShop, openShop, togglePause, lockFailed, pickGun, toggleAuto, toggleSound, pickCard: (i) => cardView.pick(i),
-    spray: deploySpray, poison: deployPoison, ult: fireUlt, altar: useAltar, skip: () => waves.skip(), reload: () => { if (gun && !gun.special) arsenal.press(gun, st); },
+    spray: deploySpray, poison: deployPoison, ult: fireUlt, altar: interact, skip: () => waves.skip(), reload: () => { if (gun && !gun.special) arsenal.press(gun, st); },
   },
 });
 const hud = new Hud({
-  touch, sfx, shop, reticle, tally, camera, renderer, save,
+  touch, sfx, shop, reticle, tally, camera, renderer, save, career,
+  onPickSkin: (id) => { save.skin = id; persist(); sfx.tier(1); hud.menu(); },
   onPickGun: pickGun, onStart: startRun,
   onPickClass: (id) => { save.cls = id; persist(); sfx.tier(1); hud.menu(); },
 });
 hud.menu();
 powers.onPick = (type, t) => {
+  run.powers++;
   if (type === 'storm') arsenal.frenzy = Math.max(arsenal.frenzy, t.secs);
   if (type === 'nuke') { view.shake = Math.max(view.shake, 3); const p = player.pos; fx.burst(p.x, p.y + 1, p.z, 60, 1, 0.6, 0.25, 14, 10); }
 };
@@ -8023,12 +8604,29 @@ function fireUlt() {
   const name = cp.ult(classCtx);
   if (name) { hud.toast(name.toUpperCase() + '!'); view.shake = Math.max(view.shake, 1.5); }
 }
-function useAltar() {
+// G is contextual: a paid gate in reach first, else the altar.
+function interact() {
   if (mode !== 'play' || run.kind !== 'survival') return;
+  const g = gates.near(player.pos);
+  if (g) { if (gates.buy(g, save.money, (n) => { save.money -= n; })) { run.gatesOpened++; hud.toast(`${g.name.toUpperCase()} OPEN`); } return; }
+  if (crate.near(player.pos)) { crate.use(save.money, (n) => { save.money -= n; }, save.owned); return; }
+  useAltar();
+}
+function useAltar() {
   const had = cp.stage, msg = cp.sacrifice(player.pos, save.money, (n) => { save.money -= n; });
   if (!msg) return;
   hud.toast(msg);
   if (cp.stage > had) { toolIdx = tools().length - 1; buildHotbar(); }
+}
+
+const actEl = $('act'), actT = $('actT');
+// The G prompt for whatever you're next to: a paid gate, or the crate.
+function actPrompt() {
+  const g = run.kind === 'survival' && gates.near(player.pos), c = !g && crate.near(player.pos) && crate.prompt();
+  setClass(actEl, 'hidden', !g && !c);
+  if (!g && !c) return;
+  setClass(actEl, 'can', g ? save.money >= g.price : crate.state === 'offer' || save.money >= CRATE.price);
+  actT.textContent = `${touch ? '' : 'G · '}${g ? `Open ${g.name} · $${g.price.toLocaleString()}` : c}`;
 }
 
 function play(dt, time) {
@@ -8084,7 +8682,7 @@ function play(dt, time) {
 
   aimer.update(world, rats, king);
   const aim = aimer.point, reloading = arsenal.reloadT > 0 && arsenal.reloadOf === gun.id && !gun.special;
-  vm.update(dt, camera, view, view.aiming, reloading ? arsenal.reloadFrac() : 0, gun.id === 'mini' && firing && !reloading, player.vy, arsenal.drawFrac(gun));
+  vm.update(dt, camera, view, view.aiming, reloading ? arsenal.reloadFrac() : 0, (gun.look || gun.id) === 'mini' && firing && !reloading, player.vy, arsenal.drawFrac(gun));
   vm.tipWorld(tip);
   shotDir.subVectors(aim, tip).normalize(); shotRight.setFromMatrixColumn(camera.matrixWorld, 0);
   if (vm.wandSpraying(wandTip, wandDir)) fx.spray(wandTip.x, wandTip.y, wandTip.z, wandDir.x, wandDir.y, wandDir.z, 5);
@@ -8095,11 +8693,15 @@ function play(dt, time) {
   if (gun.special && cp.fire(dt, firing, view.eye, tip, aim, world, king, (arsenal.frenzy > 0 ? 2 : 1) * (1 + 0.6 * deck.level('glass')), shotDir, shotRight) > 0) reticle.hit();
   classCtx.world = world; classCtx.king = king; classCtx.resting = waves.resting;
   cp.update(dt, time, classCtx, save.money);
+  gates.update(dt);
+  crate.update(dt, time, (x, z) => world.dist[world.cellOf(x, z)] < 1e9);
+  if (run.kind === 'survival') for (const c of career.sync(run)) { hud.toast(`CONTRACT DONE · +${c.xp} XP`); sfx.win(); persist(); }
+  actPrompt();
   // A low frame rate can fit several shots in one frame: each gets its kick and flash (capped).
   for (let k = Math.min(3, arsenal.shots - shotsSeen); k > 0; k--) {
-    const p = PUNCH[gun.id], m = view.aiming ? 0.6 : 1;
-    vm.shoot(); night.muzzle(tip, gun.id); view.punch(p[0] * m * (0.8 + Math.random() * 0.4), (Math.random() - 0.5) * p[1] * m, p[2] * m);
-    gfx.muzzle(gun.id, tip, shotDir, shotRight);
+    const lk = gun.look || gun.id, p = PUNCH[gun.id] || PUNCH[lk], m = view.aiming ? 0.6 : 1;
+    vm.shoot(); night.muzzle(tip, lk); view.punch(p[0] * m * (0.8 + Math.random() * 0.4), (Math.random() - 0.5) * p[1] * m, p[2] * m);
+    gfx.muzzle(lk, tip, shotDir, shotRight);
   }
   shotsSeen = arsenal.shots;
   if (vm.pumped) { vm.pumped = false; gfx.pump(tip, shotDir, shotRight); sfx.rack(); }
@@ -8129,7 +8731,7 @@ function tick(dt, time) {
   if (world && mode === 'play' && !upright()) play(dt, time);
   if (world) {
     fx.update(mode === 'play' ? dt : 0);
-    gfx.update(mode === 'play' ? dt : 0, vm.gunId === 'mini' ? tip : null, shotDir);
+    gfx.update(mode === 'play' ? dt : 0, vm.look === 'mini' ? tip : null, shotDir);
     waveBody.update(mode === 'play' ? dt : 0, waves.w);
     if (mode !== 'play') view.update(player.pos, dt);
     if (mode !== 'paused') player.animate(mode === 'play' ? 0 : dt, mode === 'play');
@@ -8152,7 +8754,7 @@ function tick(dt, time) {
 requestAnimationFrame(frame);
 
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
-window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar,
+window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar, gates, interact, crate, career, endRun,
   RAT, SURGE, KING, GUNS, GUN_UPS, GEAR_UPS, POWER, powers, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>

@@ -445,7 +445,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v44 · Dec 12, 7:33 PM</div>
+    <div id="ver">v45 · Dec 12, 11:18 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -617,7 +617,7 @@ const SURGE = {
   pace: 3, pour: 0.8, nests: 2, near: [12, 70],
   // Later surges partly burst up through the street `ring` studs round you.
   ring: [10, 20],
-  // Survival: round N has (50 + 40 N^1.4) x heat rats, poured in few big surges (size + perRound N) every gap - 0.35 N seconds; rats get faster and bite
+  // Survival: round N has 50 + 40 N^1.4 rats (more with heat, below), poured in few big surges every gap - 0.35 N s; rats get faster and bite
   // harder each round, one more can bite you at once every 2 rounds, and you heal 5% slower each round (down to 20%).
   survival: { gap: 12, gapMin: 6, size: 60, perRound: 25, speedUp: 0.035, speedMax: 0.9, biteUp: 0.06, regenDown: 0.05,
     // Heat scales each round's rat count (by `count` per point), surges per second (by its root) and rat speed: a round that
@@ -2009,16 +2009,18 @@ class Viewmodel {
   }
   // One shot: kick the recoil springs; the scattergun then racks its pump.
   shoot() {
-    const r = this.gun.recoil || RECOIL[this.gunId], k = this.kv, side = (Math.random() - 0.5) * 2;
-    k[0] += r.back * (0.85 + Math.random() * 0.3); k[1] += r.up * (0.85 + Math.random() * 0.3); k[2] += r.side * side; k[3] += r.roll * side;
+    // Braced on the sights, the gun kicks less.
+    const r = this.gun.recoil || RECOIL[this.gunId], k = this.kv, side = (Math.random() - 0.5) * 2, m = 1 - 0.4 * this.ads;
+    k[0] += r.back * m * (0.85 + Math.random() * 0.3); k[1] += r.up * m * (0.85 + Math.random() * 0.3); k[2] += r.side * m * side; k[3] += r.roll * m * side;
     if (this.gunId !== 'scatter') return;
     // Fired again before the pump threw the last shell: throw it now rather than lose it.
     if (this.pumpT < PUMP_TIME * 0.45) this.pumped = true;
     this.pumpT = -PUMP_DELAY;
   }
   // view: the FirstPersonCamera (stride, landing dip, turning). reload: 0..1 through a reload (0 when not
-  // reloading). spin: the minigun is firing. vy: your vertical speed, which the gun lags behind.
-  update(dt, cam, view, aiming, reload = 0, spin = false, vy = 0) {
+  // reloading). spin: the minigun is firing. vy: your vertical speed, which the gun lags behind. draw: 1 as a gun
+  // is switched to, down to 0 once it is raised.
+  update(dt, cam, view, aiming, reload = 0, spin = false, vy = 0, draw = 0) {
     this.root.position.copy(cam.position); this.root.quaternion.copy(cam.quaternion);
     this.ads += ((aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
     // Recoil springs (back, muzzle up, sideways, roll), slightly under-damped so the gun settles with a small bounce.
@@ -2036,6 +2038,10 @@ class Viewmodel {
     this.lagV += (lim(-vy * 0.0016, 0.06) - this.lagV) * k;
     const drop = view.dipY * 0.35;
     const buzz = spin ? 0.006 : 0;
+    // Sprinting carries the gun low and canted across you; standing still it rises and falls with your breath.
+    const sk = view.sprintK * (1 - a), breath = Math.sin(t * 1.7) * (1 - view.bobAmp) * (1 - a * 0.7);
+    // Switching: the new gun swings up from below, easing in.
+    const dr = draw * draw;
     // Reload: the gun dips and tilts toward you, then comes back up.
     const rl = reload > 0 ? Math.sin(Math.PI * Math.min(1, reload * 1.15)) ** 2 : 0;
     // Pump: a sharp pull back and roll, then home.
@@ -2047,10 +2053,11 @@ class Viewmodel {
       if (was < PUMP_TIME * 0.45 && this.pumpT >= PUMP_TIME * 0.45) this.pumped = true;
     }
     this.hold.position.set(
-      0.34 - 0.14 * a + Math.sin(ph) * 0.022 * bob + x[2] * 0.3 + Math.sin(t * 61) * buzz + this.lagX * 0.5,
-      -0.3 + 0.03 * a - (1 - Math.abs(Math.sin(ph))) * 0.02 * bob - rl * 0.2 - pump * 0.03 + Math.sin(t * 53) * buzz - this.lagY * 0.4 + this.lagV + drop,
-      -0.62 + x[0] + pump * 0.09);
-    this.hold.rotation.set(x[1] - rl * 0.5 + pump * 0.12 - this.lagY + this.lagV * 1.5, x[2] - rl * 0.25 + this.lagX, x[3] + rl * 0.6 + pump * 0.3 + this.lagX * 0.8 + Math.sin(ph) * 0.03 * bob);
+      0.34 - 0.14 * a + Math.sin(ph) * 0.022 * bob + x[2] * 0.3 + Math.sin(t * 61) * buzz + this.lagX * 0.5 - sk * 0.06 + dr * 0.08,
+      -0.3 + 0.03 * a - (1 - Math.abs(Math.sin(ph))) * 0.02 * bob - rl * 0.2 - pump * 0.03 + Math.sin(t * 53) * buzz - this.lagY * 0.4 + this.lagV + drop - sk * 0.07 + breath * 0.004 - dr * 0.4,
+      -0.62 + x[0] + pump * 0.09 + sk * 0.04);
+    this.hold.rotation.set(x[1] - rl * 0.5 + pump * 0.12 - this.lagY + this.lagV * 1.5 - sk * 0.42 + breath * 0.006 - dr * 0.9,
+      x[2] - rl * 0.25 + this.lagX + sk * 0.55, x[3] + rl * 0.6 + pump * 0.3 + this.lagX * 0.8 + Math.sin(ph) * 0.03 * bob + sk * 0.3 + dr * 0.35);
     this.gun.obj.rotation.y = this.gun.turn * (1 - a);
     this.wandT = Math.max(0, this.wandT - dt);
     this.wand.visible = this.wandT > 0;
@@ -2178,9 +2185,14 @@ class Rats {
   }
 
   // One nail: true if it killed. A Biter takes several, and a hit knocks it out of its pounce.
-  hit(i) {
+  // kx, kz: the shot's flat direction; a rat that survives is knocked back along it (eased out like a crowd shove).
+  hit(i, kx = 0, kz = 0) {
     if (this.dead[i]) return false;
-    if (--this.hp[i] > 0) { this.lunge[i] = 0; this.cool[i] = Math.max(this.cool[i], 0.8); this.hurts.push(this.x[i], this.y[i], this.z[i]); return false; }
+    if (--this.hp[i] > 0) {
+      this.lunge[i] = 0; this.cool[i] = Math.max(this.cool[i], 0.8); this.hurts.push(this.x[i], this.y[i], this.z[i]);
+      if (this.state[i] !== INWAVE) { this.shX[i] += kx * 0.6; this.shZ[i] += kz * 0.6; }
+      return false;
+    }
     this.kill(i);
     return true;
   }
@@ -3243,6 +3255,16 @@ function faceNormal(solids, x, y, z, dx, dy, dz) {
 }
 
 const BOUNCE_FROM = { x: 0, y: 0, z: 0 };
+// Sustained fire blooms the spread by `add` a shot up to `max`; it settles `rate`/s once you pause `delay` s, so bursts
+// stay accurate. `ads` shrinks spread while aiming; moving and jumping widen it. `draw`: seconds to raise the gun.
+const HANDLING = {
+  nail: { add: 0.0015, max: 0.007, delay: 0.2, rate: 0.04, ads: 0.5, draw: 0.22 },
+  scatter: { add: 0, max: 0, delay: 0, rate: 1, ads: 0.8, draw: 0.32 },
+  mini: { add: 0.0006, max: 0.012, delay: 0.15, rate: 0.04, ads: 0.6, draw: 0.45 },
+};
+const STANCE = { move: 0.3, air: 1 };
+// Active reload: press reload again inside this share of the reload to finish at once; outside it jams for `jam` s.
+const ACTIVE = { from: 0.45, to: 0.62, jam: 0.35 };
 
 class Arsenal {
   constructor(rats, fx, sfx) {
@@ -3251,16 +3273,39 @@ class Arsenal {
     this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.frenzy = 0;
     // Run-card effects: kills bounce, every boomEvery-th nail blasts, bounty multiplies damage to Biters and the King.
     this.perks = { bounce: 0, boomEvery: 0, bounty: 1 }; this.nails = 0;
+    // Set by the game each frame: you are aiming down sights, moving, in the air.
+    this.aiming = false; this.moving = false; this.air = false;
+    this.bloom = 0; this.sinceShot = 9; this.bossHits = 0; this.spreadNow = 0; this.drawT = 0;
+    // reloadLen: this reload's full length (a jam adds to it); tried: active reload already attempted; flash: +1 perfect, -1 jam.
+    this.reloadLen = 1; this.tried = false; this.flash = 0;
+    // fling: how hard this shot throws the rats it kills; kx, kz: its flat direction, for knockback.
+    this.fling = 1; this.kx = 0; this.kz = 0;
   }
 
-  reset() { this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.cool = 0; this.frenzy = 0; this.nails = 0; }
+  reset() { this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.cool = 0; this.frenzy = 0; this.nails = 0; this.bloom = 0; this.drawT = 0; this.flash = 0; }
+
+  draw(gun) { this.drawT = (HANDLING[gun.id] || HANDLING.nail).draw; this.bloom = 0; this.sfx.draw(gun.id); }
+
+  drawFrac(gun) { return this.drawT / (HANDLING[gun.id] || HANDLING.nail).draw; }
+
+  reloadFrac() { return this.reloadT > 0 ? 1 - this.reloadT / this.reloadLen : -1; }
 
   loaded(gun, stats) { return this.ammo[gun.id] ?? (this.ammo[gun.id] = stats.mag); }
 
   reload(gun, stats) {
     if (this.reloadT > 0 || this.loaded(gun, stats) >= stats.mag) return;
-    this.reloadT = stats.reload; this.reloadOf = gun.id;
+    this.reloadT = this.reloadLen = stats.reload; this.reloadOf = gun.id; this.tried = false;
     this.sfx.reloadStart(gun.id);
+  }
+
+  // The reload button: starts a reload, or mid-reload tries the active reload once.
+  press(gun, stats) {
+    if (this.reloadT <= 0 || this.reloadOf !== gun.id) return this.reload(gun, stats);
+    if (this.tried) return;
+    this.tried = true;
+    const f = this.reloadFrac();
+    if (f >= ACTIVE.from && f <= ACTIVE.to) { this.reloadT = 0; this.ammo[gun.id] = stats.mag; this.flash = 1; this.sfx.perfectReload(); }
+    else { this.reloadT += ACTIVE.jam; this.reloadLen += ACTIVE.jam; this.flash = -1; this.sfx.jam(); }
   }
 
   // origin: the eye, so shots follow the crosshair; muzzle: where tracers start. stats: gunStats() after upgrades.
@@ -3269,29 +3314,43 @@ class Arsenal {
       if (this.reloadOf !== gun.id) this.reloadT = 0;
       else if ((this.reloadT -= dt) <= 0) { this.reloadT = 0; this.ammo[gun.id] = stats.mag; this.sfx.reloadEnd(gun.id); }
     }
-    this.cool -= dt;
+    this.bossHits = 0;
+    this.cool -= dt; this.sinceShot += dt; this.drawT = Math.max(0, this.drawT - dt);
+    this.flash -= Math.sign(this.flash) * Math.min(Math.abs(this.flash), dt * 2.5);
+    const h = HANDLING[gun.id] || HANDLING.nail;
+    if (this.sinceShot > h.delay) this.bloom = Math.max(0, this.bloom - h.rate * dt);
+    // The spread you really get, which the crosshair draws.
+    this.spreadNow = stats.spread * (this.aiming ? h.ads : 1) * (1 + (this.moving ? STANCE.move : 0) + (this.air ? STANCE.air : 0)) + this.bloom;
     // Frenzy: double fire rate and a magazine that never runs dry.
     const frenzy = this.frenzy > 0;
     if (frenzy) { this.frenzy -= dt; this.reloadT = 0; this.ammo[gun.id] = stats.mag; }
     this.sfx.miniFire(gun.id === 'mini' && firing && this.reloadT <= 0);
     // Not firing (or reloading) must not bank shots for later.
-    if (!firing || this.reloadT > 0) { if (this.cool < 0) this.cool = 0; return 0; }
+    if (!firing || this.reloadT > 0 || this.drawT > 0) { if (this.cool < 0) this.cool = 0; return 0; }
     this.gunId = gun.id; this.tint = frenzy ? 0xffc23a : stats.heat ? 0xff8a3a : 0xfff2a0;
     let dx = aim.x - origin.x, dy = aim.y - origin.y, dz = aim.z - origin.z;
     const l = Math.hypot(dx, dy, dz) || 1;
     dx /= l; dy /= l; dz /= l;
+    const fl = Math.hypot(dx, dz) || 1;
+    this.kx = dx / fl; this.kz = dz / fl;
     let kills = 0;
     while (this.cool <= 0 && this.loaded(gun, stats) > 0) {
       this.cool += 1 / (stats.rate * (frenzy ? 2 : 1));
-      this.shots++;
+      this.shots++; this.sinceShot = 0;
       this.ammo[gun.id]--;
+      const spread = this.spreadNow - this.bloom, bloom = this.bloom;
       for (let p = 0; p < stats.pellets; p++) {
-        const s = p === 0 && stats.pellets < 4 ? stats.spread * 0.3 : stats.spread;
+        const s = (p === 0 && stats.pellets < 4 ? spread * 0.3 : spread) + bloom;
         let ex = dx + (Math.random() - 0.5) * 2 * s, ey = dy + (Math.random() - 0.5) * 2 * s, ez = dz + (Math.random() - 0.5) * 2 * s;
         const el = Math.hypot(ex, ey, ez); ex /= el; ey /= el; ez /= el;
         kills += this.hitscan(origin, muzzle, ex, ey, ez, world, stats);
       }
       this.sfx.shot(gun.id);
+      this.bloom = Math.min(h.max, this.bloom + h.add);
+      this.spreadNow += this.bloom - bloom;
+      // The last quarter of a magazine ticks, higher as it runs out.
+      const low = stats.mag * 0.25, left = this.ammo[gun.id];
+      if (!frenzy && stats.mag >= 8 && left > 0 && left <= low) this.sfx.lowAmmo(left / low);
     }
     if (this.ammo[gun.id] <= 0) { this.cool = Math.max(this.cool, 0); this.sfx.dry(); this.reload(gun, stats); }
     return kills;
@@ -3308,7 +3367,9 @@ class Arsenal {
       if (x < 0 || z < 0 || x > world.W || z > world.D) { end = t; what = null; break; }
       // The Rat King stops the nail; it counts as a hit for the hit marker.
       const boss = this.boss, part = boss && boss.alive && boss.hitAt(x, y, z);
-      if (part) { boss.damage(this.perks.bounty, x, y, z, part); kills++; end = t; what = 'boss'; break; }
+      // Close up, the scattergun throws what it kills much further.
+      if (this.gunId === 'scatter') this.fling = 1 + 1.6 * Math.max(0, 1 - t / 9);
+      if (part) { boss.damage(this.perks.bounty, x, y, z, part); kills++; this.bossHits++; end = t; what = 'boss'; break; }
       // A nail into the wave's skin hits the pack rat nearest where it went in, moved there so it dies on the skin.
       if (rats.wave && insideWave(rats.wave, x, y, z)) {
         const i = rats.waveRat(world, x, z, struck);
@@ -3336,6 +3397,7 @@ class Arsenal {
       }
       if (pierce <= 0) { end = t; what = 'rat'; break; }
     }
+    this.fling = 1;
     const hx = o.x + dx * end, hy = o.y + dy * end, hz = o.z + dz * end;
     const n = what === 'wall' ? faceNormal(world.solids, hx, hy, hz, dx, dy, dz) : null;
     this.gfx.tracer(this.gunId, m, hx, hy, hz, dx, dy, dz, what, n, this.tint);
@@ -3346,7 +3408,7 @@ class Arsenal {
   // One nail into rat i: true if it died. Bounty Hunter lands extra hits on a Biter.
   strike(i) {
     const rats = this.rats;
-    for (let k = rats.kind[i] ? this.perks.bounty : 1; k > 0; k--) if (rats.hit(i)) return true;
+    for (let k = rats.kind[i] ? this.perks.bounty : 1; k > 0; k--) if (rats.hit(i, this.kx, this.kz)) return true;
     return false;
   }
 
@@ -3588,6 +3650,24 @@ class Sfx {
   reloadStart(gunId) { this.play('mag_out', { vol: 0.25, rate: gunId === 'mini' ? 0.85 : 1.1 }); }
   reloadEnd(gunId) { this.play(gunId === 'mini' ? 'cock' : 'mag_in', { vol: 0.3, rate: gunId === 'nail' ? 1.15 : 1 }); }
   dry() { this.play('dry', { vol: 0.22 }); }
+  // frac: 1 at a quarter mag left, toward 0 at the last nail; the tick climbs from A5 to D6 as it empties.
+  lowAmmo(frac) {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t - (this.t.low || 0) < 0.07) return;
+    this.t.low = t;
+    this.blip(880 * Math.pow(2, (1 - frac) * 5 / 12), 0.04, 0.05);
+  }
+  perfectReload() { this.play('mag_in', { vol: 0.4, rate: 1.25 }); this.play('cock', { vol: 0.3, rate: 1.2, delay: 0.05 }); this.tone([1174.7, 1760], 0.05, 'triangle', 0.1); }
+  jam() { this.play('dry', { vol: 0.45, rate: 0.7 }); this.play('thunk', { vol: 0.35, rate: 0.6, delay: 0.04 }); }
+  draw(gunId) { this.play(gunId === 'scatter' ? 'rack' : gunId === 'mini' ? 'cock' : 'mag_in', { vol: gunId === 'nail' ? 0.22 : 0.3, rate: gunId === 'mini' ? 0.8 : 1.3, vary: 0.05 }); }
+  // A short tick (square wave), for gun mechanics.
+  blip(f, dur, vol) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = 'square'; o.frequency.value = f;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + dur + 0.01);
+  }
 
   // ---- rats ----
   ratDeath(x, z) {
@@ -4728,10 +4808,11 @@ class Night {
 // ---- reticle.js ----
 // The crosshair, drawn as SVG: four nail tips at the gun's real spread, a magazine ring round them, and a lock-on
 // when a rat is under it. Its colour follows the streak multiplier; Frenzy turns it gold and spins it.
+
 const NS = 'http://www.w3.org/2000/svg';
 const TINT = ['#ffffff', '#fff07a', '#ffc23a', '#ff7a3a', '#ff4fd8'];
 const LOCK = '#ff4040', FRENZY_TINT = '#ffd84a';
-const RING = 24, ARC = 2 * Math.PI * RING;
+const RING = 24;
 
 const el = (tag, attrs, parent) => {
   const e = document.createElementNS(NS, tag);
@@ -4746,7 +4827,9 @@ class Reticle {
     const svg = this.svg = el('svg', { viewBox: '-60 -60 120 120', width: 120, height: 120, class: 'reticle' }, host);
     const shadow = { stroke: '#000', 'stroke-opacity': 0.55, 'stroke-width': 1 };
     this.ringBg = el('circle', { r: RING, fill: 'none', stroke: '#000', 'stroke-opacity': 0.35, 'stroke-width': 3 }, svg);
-    this.ring = el('circle', { r: RING, fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', transform: 'rotate(-90)', 'stroke-dasharray': `${ARC} ${ARC}` }, svg);
+    this.ring = el('circle', { r: RING, fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', transform: 'rotate(-90)' }, svg);
+    // Active reload: the sweet spot on the ring while it refills.
+    this.win = el('circle', { r: RING, fill: 'none', stroke: FRENZY_TINT, 'stroke-width': 4.5, transform: 'rotate(-90)', opacity: 0 }, svg);
     this.spin = el('g', {}, svg);
     // Scattergun: the pellet circle. Minigun: three arcs that spin with the barrels.
     this.cone = el('circle', { r: 10, fill: 'none', 'stroke-width': 1.5, 'stroke-dasharray': '3 4', ...shadow }, this.spin);
@@ -4773,7 +4856,8 @@ class Reticle {
   hit() { this.kick = Math.min(10, this.kick + 4); }
   kill() { this.killT = 0.25; this.kick = Math.min(12, this.kick + 3); }
 
-  // s: { gun, spreadPx, aiming, firing, moving, air, onRat, ammo (0..1), reload (0..1 or -1), mult, frenzy, count ('' hides it), mag }
+  // s: { gun, spreadPx, aiming, onRat, ammo (0..1), reload (0..1 or -1), tried, flash (+1 perfect reload, -1 jam),
+  // mult, frenzy, count ('' hides it), mag }. spreadPx is the real spread, moving and bloom included.
   update(dt, s) {
     this.time += dt;
     if (s.gun !== this.gun) {
@@ -4783,7 +4867,7 @@ class Reticle {
     }
     const k = Math.min(1, dt * 14);
     // Spread you'd actually get, plus a little bloom from running, jumping and recoil.
-    const want = Math.max(s.aiming ? 4 : 6, s.spreadPx) + (s.moving ? 3 : 0) + (s.air ? 6 : 0) + (s.firing ? 2 : 0);
+    const want = Math.max(s.aiming ? 4 : 6, s.spreadPx);
     this.gap += (want - this.gap) * k;
     this.kick = Math.max(0, this.kick - dt * 40);
     this.lock += ((s.onRat ? 1 : 0) - this.lock) * Math.min(1, dt * 18);
@@ -4808,11 +4892,21 @@ class Reticle {
     // Magazine ring: what's left, blue while it reloads, pulsing red when nearly empty.
     const reloading = s.reload >= 0, frac = reloading ? s.reload : s.ammo;
     const low = !reloading && s.ammo <= 0.25 && s.frenzy <= 0;
-    this.ring.setAttribute('stroke-dashoffset', ARC * (1 - frac));
-    this.ring.setAttribute('stroke', reloading ? '#5ab4ff' : low ? '#ff4040' : color);
-    this.ring.setAttribute('stroke-opacity', low ? 0.55 + 0.45 * Math.sin(this.time * 14) : reloading ? 0.9 : 0.45);
-    const rr = RING + Math.max(0, gap - 8) * 0.5;
+    const fl = s.flash, flash = fl > 0 ? FRENZY_TINT : fl < 0 ? '#ff4040' : null;
+    this.ring.setAttribute('stroke', flash && Math.abs(fl) > 0.3 ? flash : reloading ? '#5ab4ff' : low ? '#ff4040' : color);
+    this.ring.setAttribute('stroke-opacity', low ? 0.55 + 0.45 * Math.sin(this.time * 14) : reloading || flash ? 0.9 : 0.45);
+    const rr = RING + Math.max(0, gap - 8) * 0.5 + Math.max(0, fl) * 6;
     this.ring.setAttribute('r', rr); this.ringBg.setAttribute('r', rr);
+    const c = 2 * Math.PI * rr;
+    this.ring.setAttribute('stroke-dasharray', `${c} ${c}`); this.ring.setAttribute('stroke-dashoffset', c * (1 - frac));
+    this.ring.setAttribute('stroke-width', 2 + Math.abs(fl) * 2);
+    const showWin = reloading && !s.tried;
+    this.win.setAttribute('opacity', showWin ? (frac >= ACTIVE.from && frac <= ACTIVE.to ? 1 : 0.7) : 0);
+    if (showWin) {
+      this.win.setAttribute('r', rr);
+      this.win.setAttribute('stroke-dasharray', `${(ACTIVE.to - ACTIVE.from) * c} ${c * 2}`);
+      this.win.setAttribute('stroke-dashoffset', -ACTIVE.from * c);
+    }
 
     this.count.style.display = s.count === '' ? 'none' : '';
     if (s.count !== '') {
@@ -7188,9 +7282,9 @@ class Hud {
     this.flash = Math.max(0, this.flash - dt * 1.5);
     setStyle(el.hurt, 'opacity', String(Math.round(this.flash * 100) / 100));
     const inf = !!gun.special, loaded = inf ? st.mag : arsenal.loaded(gun, st), r = this.ret;
-    r.gun = gun.id; r.spreadPx = Math.tan(st.spread) / Math.tan((this.camera.fov * Math.PI) / 360) * (innerHeight / 2);
+    r.gun = gun.id; r.spreadPx = Math.tan(inf ? st.spread : arsenal.spreadNow) / Math.tan((this.camera.fov * Math.PI) / 360) * (innerHeight / 2);
     r.aiming = view.aiming; r.firing = input.firing; r.moving = player.speedNow > 1; r.air = !player.grounded; r.onRat = aimOn > 0;
-    r.ammo = loaded / st.mag; r.reload = arsenal.reloadT > 0 ? 1 - arsenal.reloadT / st.reload : -1; r.mult = streak.mult; r.frenzy = arsenal.frenzy;
+    r.ammo = loaded / st.mag; r.reload = inf ? -1 : arsenal.reloadFrac(); r.tried = arsenal.tried; r.flash = arsenal.flash; r.mult = streak.mult; r.frenzy = arsenal.frenzy;
     r.count = this.touch && !inf ? loaded : ''; r.mag = st.mag;
     this.reticle.update(dt, r);
     setText(el.ammoN, inf ? '∞' : String(loaded)); setText(el.ammoM, inf ? '' : `/ ${st.mag}`);
@@ -7330,6 +7424,14 @@ night.moon.shadow.camera.layers.enable(1);
 renderer.autoClear = false;
 renderer.info.autoReset = false;
 let shotsSeen = 0;
+// Hit-stop: game time runs at `scale` for `left` real seconds. Big kills freeze a few frames (at most one per `cool`
+// s, so a minigun doesn't stutter); a round's last kill plays out in slow motion.
+const warp = { left: 0, scale: 1, cool: 0 };
+function hitstop(secs, scale) {
+  if (secs < 0.3 && (warp.cool > 0 || warp.left > 0)) return;
+  if (secs < 0.3) warp.cool = 0.5;
+  if (secs >= warp.left) { warp.left = secs; warp.scale = scale; }
+}
 
 // `gun` and `st` are the gun in hand and its stats, refreshed by buildHotbar whenever either can change.
 let world = null, mode = 'menu', run = null, toolIdx = 0, sprayCd = 0, gun = null, st = null;
@@ -7343,7 +7445,7 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
   const kx = x - player.pos.x, kz = z - player.pos.z, kl = Math.hypot(kx, kz) || 1, toxic = cause === 'poison';
   // Rats the King tramples or slams are his, not yours: no pay, no streak.
   if (cause === 'king') { fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, 1.4); sfx.ratDeath(x, z); return; }
-  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, gold ? 1.6 : toxic ? 0.12 : cause === 'fling' ? 2.6 : 1);
+  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, gold ? 1.6 : toxic ? 0.12 : cause === 'fling' ? 2.6 : arsenal.fling);
   if (run) cp.kill(x, y, z, gold, kind, player.pos);
   if (toxic) {
     fx.burst(x, y + 0.3, z, 6, 0.25, 1, 0.6, 2.5, -1);
@@ -7358,8 +7460,9 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
     multi.kill(); sfx.killTick(streak.count); reticle.kill();
     if (run.kind !== 'stress') earn(gold ? Math.round(GOLD.pay * mult * deck.n('gold')) : kind ? BITER.pay * mult * deck.n('bounty') : streak.cash);
     cardKill();
-    if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); reticle.hit(); }
+    if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); reticle.hit(); hitstop(0.07, 0.05); }
     if (gold) {
+      hitstop(0.1, 0.05);
       run.golds++; arsenal.frenzy = GOLD.frenzy;
       fx.burst(x, y + 0.5, z, 40, 1, 0.82, 0.2, 9, 20);
       sfx.goldCaught(); hud.toast(`GOLDEN RAT! +$${Math.round(GOLD.pay * mult * deck.n('gold'))} · FRENZY`);
@@ -7460,6 +7563,7 @@ function spawnFar(state) {
 function startRun(kind) {
   sfx.unlock();
   freshKit(save, kind === 'stress'); shop.reset(); hud.chimed = null;
+  warp.left = warp.cool = 0;
   if (world) world.dispose();
   const spec = kind === 'survival' ? SURVIVAL : STRESS;
   const seed = kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
@@ -7523,12 +7627,12 @@ function buildHotbar() {
   else { st = gunStats(gun, save.nailUp); st.rate *= 1 + 0.6 * deck.level('glass'); st.reload /= deck.n('hands'); }
   hud.hotbar(list, toolIdx);
   player.rig.gunAccent.material.color.set(gun.color);
-  vm.setGun(gun.id);
+  if (vm.gunId !== gun.id) { arsenal.draw(gun); vm.setGun(gun.id); }
 }
 function pickGun(i) {
   if (i >= tools().length) return;
   // Phones have no R key: tapping the gun already in hand reloads it.
-  if (touch && i === toolIdx) { if (gun) arsenal.reload(gun, st); return; }
+  if (touch && i === toolIdx) { if (gun && !gun.special) arsenal.press(gun, st); return; }
   toolIdx = i; buildHotbar();
 }
 
@@ -7589,7 +7693,7 @@ const input = new Input({
   canvas: $('c'), touch, sfx, view, getMode: () => mode,
   actions: {
     shopOpen: () => shop.isOpen, closeShop, openShop, togglePause, lockFailed, pickGun, toggleAuto, toggleSound, pickCard: (i) => cardView.pick(i),
-    spray: deploySpray, poison: deployPoison, ult: fireUlt, altar: useAltar, skip: () => waves.skip(), reload: () => { if (gun) arsenal.reload(gun, st); },
+    spray: deploySpray, poison: deployPoison, ult: fireUlt, altar: useAltar, skip: () => waves.skip(), reload: () => { if (gun && !gun.special) arsenal.press(gun, st); },
   },
 });
 const hud = new Hud({
@@ -7603,6 +7707,7 @@ hud.menu();
 const cardView = new CardView($('cards'), sfx, pickCard);
 surges.onCleared = () => {
   run.cardsDue++; run.cleared = run.wave;
+  hitstop(0.9, 0.25); sfx.duck(0.45, 1.2);
   // Savings pays a share of your cash for every round cleared.
   const n = deck.n('bank'), pay = Math.min(Math.round(n * 3000), Math.round(save.money * n));
   if (pay > 0 && run.kind !== 'stress') { earn(pay); hud.toast(`Savings +$${pay}`); }
@@ -7769,7 +7874,7 @@ function play(dt, time) {
   world.updateFlow(player.pos.x, player.pos.z);
   sounds(dt);
   spawnStep(dt);
-  if (run.cardsDue && !cardView.isOpen) openCards();
+  if (run.cardsDue && !cardView.isOpen && warp.left <= 0) openCards();
   goldStep(dt);
   const escaped = rats.escaped;
   waves.update(dt, world, player);
@@ -7800,20 +7905,24 @@ function play(dt, time) {
 
   aimer.update(world, rats, king);
   const aim = aimer.point, reloading = arsenal.reloadT > 0 && arsenal.reloadOf === gun.id && !gun.special;
-  vm.update(dt, camera, view, view.aiming, reloading ? 1 - arsenal.reloadT / st.reload : 0, gun.id === 'mini' && firing && !reloading, player.vy);
+  vm.update(dt, camera, view, view.aiming, reloading ? arsenal.reloadFrac() : 0, gun.id === 'mini' && firing && !reloading, player.vy, arsenal.drawFrac(gun));
   vm.tipWorld(tip);
   shotDir.subVectors(aim, tip).normalize(); shotRight.setFromMatrixColumn(camera.matrixWorld, 0);
   if (vm.wandSpraying(wandTip, wandDir)) fx.spray(wandTip.x, wandTip.y, wandTip.z, wandDir.x, wandDir.y, wandDir.z, 5);
   player.aimPitch = Math.max(-0.9, Math.min(0.9, -view.pitch));
   // The class weapon fires itself; the arsenal still ticks (frenzy, the minigun's hum) with its trigger up.
-  if (arsenal.update(dt, gun, firing && !gun.special, view.eye, tip, aim, world, st) > 0) reticle.hit();
+  arsenal.aiming = view.aiming; arsenal.moving = player.speedNow > 1; arsenal.air = !player.grounded;
+  const hits = arsenal.update(dt, gun, firing && !gun.special, view.eye, tip, aim, world, st);
+  if (hits > 0) reticle.hit();
+  // One shot that drops a clump freezes the frame for a beat (the King's hits don't count).
+  if (hits - arsenal.bossHits >= (gun.id === 'scatter' ? 6 : 4)) hitstop(0.05, 0.05);
   if (gun.special && cp.fire(dt, firing, view.eye, tip, aim, world, king, (arsenal.frenzy > 0 ? 2 : 1) * (1 + 0.6 * deck.level('glass')), shotDir, shotRight) > 0) reticle.hit();
   classCtx.world = world; classCtx.king = king; classCtx.resting = waves.resting;
   cp.update(dt, time, classCtx, save.money);
   // A low frame rate can fit several shots in one frame: each gets its kick and flash (capped).
   for (let k = Math.min(3, arsenal.shots - shotsSeen); k > 0; k--) {
-    const p = PUNCH[gun.id];
-    vm.shoot(); night.muzzle(tip, gun.id); view.punch(p[0] * (0.8 + Math.random() * 0.4), (Math.random() - 0.5) * p[1], p[2]);
+    const p = PUNCH[gun.id], m = view.aiming ? 0.6 : 1;
+    vm.shoot(); night.muzzle(tip, gun.id); view.punch(p[0] * m * (0.8 + Math.random() * 0.4), (Math.random() - 0.5) * p[1] * m, p[2] * m);
     gfx.muzzle(gun.id, tip, shotDir, shotRight);
   }
   shotsSeen = arsenal.shots;
@@ -7841,6 +7950,9 @@ function tick(dt, time) {
   if (sfx.ctx) { music.attach(sfx.ctx, sfx.master); music.update(dt, mode, mode === 'menu' || mode === 'result' || waves.resting); }
   const inRun = mode === 'play' || mode === 'paused' || mode === 'shop' || mode === 'cards';
   setClass(document.body, 'inrun', inRun);
+  // Hit-stop slows game time only; the HUD and the music keep real time.
+  const real = dt;
+  if (mode === 'play') { warp.cool -= dt; if (warp.left > 0) { warp.left -= dt; dt *= warp.scale; } }
   if (world && mode === 'play' && !upright()) play(dt, time);
   if (world) {
     fx.update(mode === 'play' ? dt : 0);
@@ -7857,7 +7969,7 @@ function tick(dt, time) {
     if (mode === 'play') {
       const h = hudState;
       h.run = run; h.gun = gun; h.st = st; h.king = king; h.aimOn = aimer.on; h.sprayCd = sprayCd;
-      hud.update(dt, h);
+      hud.update(real, h);
     }
   } else {
     renderer.clear();

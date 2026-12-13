@@ -73,7 +73,7 @@ body:not(.touch) .shopbtn { display: none; }
 body.touch #btnJump.shake { animation: jumpPulse 0.3s ease-in-out infinite alternate; }
 @keyframes jumpPulse { from { box-shadow: 0 0 0 0 rgba(255, 50, 40, 0.9); } to { box-shadow: 0 0 0 10px rgba(255, 50, 40, 0); background-color: rgba(200, 30, 20, 0.6); } }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
-#crosshair .reticle { position: absolute; left: -60px; top: -60px; overflow: visible; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9)); }
+#crosshair .reticle { position: absolute; left: -60px; top: -60px; overflow: visible; opacity: 0.8; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.7)); }
 .reticle .count { font-family: var(--display); font-size: 13px; paint-order: stroke; stroke: #000; stroke-width: 3px; stroke-linejoin: round; }
 .reticle .count .mag { font-size: 9px; fill-opacity: 0.8; }
 /* Multi-kill callout: under the objective, clear of the crosshair. */
@@ -491,7 +491,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v50 · Dec 13, 11:13 AM</div>
+    <div id="ver">v51 · Dec 13, 11:43 AM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -5201,13 +5201,14 @@ class Night {
 }
 
 // ---- reticle.js ----
-// The crosshair, drawn as SVG: four nail tips at the gun's real spread, a magazine ring round them, and a lock-on
-// when a rat is under it. Its colour follows the streak multiplier; Frenzy turns it gold and spins it.
+// The crosshair, drawn as SVG: four slim nail tips at the gun's real spread, a magazine arc on the right, white hit
+// ticks and a red kill X. Its colour follows the streak multiplier; Frenzy turns it gold and spins it.
 
 const NS = 'http://www.w3.org/2000/svg';
 const TINT = ['#ffffff', '#fff07a', '#ffc23a', '#ff7a3a', '#ff4fd8'];
-const LOCK = '#ff4040', FRENZY_TINT = '#ffd84a';
-const RING = 24;
+const LOCK = '#ff5a48', FRENZY_TINT = '#ffd84a', RELOAD = '#5ab4ff', LOW = '#ff4040';
+// The magazine arc: SPAN degrees centred on the right, so nothing rings the target itself.
+const SPAN = 100, ARC0 = -SPAN / 2;
 
 const el = (tag, attrs, parent) => {
   const e = document.createElementNS(NS, tag);
@@ -5220,36 +5221,38 @@ class Reticle {
   constructor(host) {
     host.innerHTML = '';
     const svg = this.svg = el('svg', { viewBox: '-60 -60 120 120', width: 120, height: 120, class: 'reticle' }, host);
-    const shadow = { stroke: '#000', 'stroke-opacity': 0.55, 'stroke-width': 1 };
-    this.ringBg = el('circle', { r: RING, fill: 'none', stroke: '#000', 'stroke-opacity': 0.35, 'stroke-width': 3 }, svg);
-    this.ring = el('circle', { r: RING, fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', transform: 'rotate(-90)' }, svg);
-    // Active reload: the sweet spot on the ring while it refills.
-    this.win = el('circle', { r: RING, fill: 'none', stroke: FRENZY_TINT, 'stroke-width': 4.5, transform: 'rotate(-90)', opacity: 0 }, svg);
+    const edge = { stroke: '#000', 'stroke-opacity': 0.6, 'stroke-width': 0.7 };
+    const arc = (attrs) => el('circle', { fill: 'none', 'stroke-linecap': 'round', transform: `rotate(${ARC0})`, ...attrs }, svg);
+    this.track = arc({ stroke: '#fff', 'stroke-opacity': 0.18, 'stroke-width': 2 });
+    this.ring = arc({ 'stroke-width': 2 });
+    // Active reload: the sweet spot on the arc while it refills.
+    this.win = arc({ stroke: FRENZY_TINT, 'stroke-width': 3.5, 'stroke-linecap': 'butt', opacity: 0 });
     this.spin = el('g', {}, svg);
     // Scattergun: the pellet circle. Minigun: three arcs that spin with the barrels.
-    this.cone = el('circle', { r: 10, fill: 'none', 'stroke-width': 1.5, 'stroke-dasharray': '3 4', ...shadow }, this.spin);
-    this.arcs = [0, 1, 2].map((k) => el('path', { d: 'M 0 -14 A 14 14 0 0 1 10.6 -9.1', fill: 'none', 'stroke-width': 2.5, 'stroke-linecap': 'round', transform: `rotate(${k * 120})` }, this.spin));
+    this.cone = el('circle', { r: 10, fill: 'none', 'stroke-width': 1, 'stroke-dasharray': '2 4', 'stroke-opacity': 0.55 }, this.spin);
+    this.arcs = [0, 1, 2].map((k) => el('path', { d: 'M 0 -14 A 14 14 0 0 1 10.6 -9.1', fill: 'none', 'stroke-width': 1.5, 'stroke-opacity': 0.6, 'stroke-linecap': 'round', transform: `rotate(${k * 120})` }, this.spin));
     this.nails = [0, 1, 2, 3].map((k) => {
       const g = el('g', { transform: `rotate(${k * 90})` }, this.spin);
-      // A nail pointing at the centre: head, shank, tip.
+      // A slim nail pointing at the centre: head, shank, tip.
       const n = el('g', {}, g);
-      el('rect', { x: -3.4, y: -2.2, width: 6.8, height: 2.2, rx: 0.8, ...shadow }, n);
-      el('path', { d: 'M -1.2 0 L 1.2 0 L 1.1 8 L 0 11.5 L -1.1 8 Z', ...shadow }, n);
+      el('rect', { x: -3, y: -1.8, width: 6, height: 1.8, rx: 0.7, ...edge }, n);
+      el('path', { d: 'M -1 0 L 1 0 L 0.9 6.5 L 0 9.5 L -0.9 6.5 Z', ...edge }, n);
       return n;
     });
-    this.dot = el('circle', { r: 1.6, ...shadow }, svg);
-    this.lockRing = el('circle', { r: 5, fill: 'none', 'stroke-width': 1.5, stroke: LOCK, opacity: 0 }, svg);
-    this.x = el('path', { d: 'M -7 -7 L -3 -3 M 7 -7 L 3 -3 M -7 7 L -3 3 M 7 7 L 3 3', stroke: LOCK, 'stroke-width': 2.5, 'stroke-linecap': 'round', opacity: 0 }, svg);
-    // Phones: the shot count sits beside the ring (no ammo plate), and pops gold when a mag upgrade makes it bigger.
+    this.dot = el('circle', { r: 1.3, ...edge }, svg);
+    // Hit ticks (white, every hit) and the kill X (red, bigger), both on the diagonals.
+    this.ticks = el('path', { d: 'M -9 -9 L -5 -5 M 9 -9 L 5 -5 M -9 9 L -5 5 M 9 9 L 5 5', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linecap': 'round', opacity: 0 }, svg);
+    this.x = el('path', { d: 'M -10 -10 L -4.5 -4.5 M 10 -10 L 4.5 -4.5 M -10 10 L -4.5 4.5 M 10 10 L 4.5 4.5', stroke: LOW, 'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0 }, svg);
+    // Phones: the shot count sits beside the arc (no ammo plate), and pops gold when a mag upgrade makes it bigger.
     this.count = el('text', { class: 'count', y: 4 }, svg);
     this.countN = el('tspan', {}, this.count);
     this.countM = el('tspan', { class: 'mag', dx: 1 }, this.count);
     this.mag = {}; this.magT = 0;
-    this.gap = 8; this.kick = 0; this.killT = 0; this.rot = 0; this.lock = 0; this.spinV = 0; this.time = 0; this.gun = '';
+    this.gap = 8; this.kick = 0; this.hitT = 0; this.killT = 0; this.rot = 0; this.lock = 0; this.spinV = 0; this.time = 0; this.gun = '';
   }
 
-  hit() { this.kick = Math.min(10, this.kick + 4); }
-  kill() { this.killT = 0.25; this.kick = Math.min(12, this.kick + 3); }
+  hit() { this.hitT = 0.12; this.kick = Math.min(8, this.kick + 3); }
+  kill() { this.killT = 0.25; this.hitT = 0; this.kick = Math.min(10, this.kick + 2); }
 
   // s: { gun, spreadPx, aiming, onRat, ammo (0..1), reload (0..1 or -1), tried, flash (+1 perfect reload, -1 jam),
   // mult, frenzy, count ('' hides it), mag }. spreadPx is the real spread, moving and bloom included.
@@ -5266,41 +5269,40 @@ class Reticle {
     this.gap += (want - this.gap) * k;
     this.kick = Math.max(0, this.kick - dt * 40);
     this.lock += ((s.onRat ? 1 : 0) - this.lock) * Math.min(1, dt * 18);
-    const gap = this.gap + this.kick - this.lock * 2;
+    const gap = this.gap + this.kick - this.lock * 1.5;
 
     const color = s.frenzy > 0 ? FRENZY_TINT : s.onRat ? LOCK : TINT[Math.min(TINT.length, s.mult) - 1];
-    // Locked on, the nails twist 45 degrees; Frenzy and the minigun's barrels spin the whole thing.
+    // Frenzy and the minigun's barrels spin the nails.
     this.spinV += (((s.frenzy > 0 ? 180 : 0) + (s.gun === 'mini' && s.firing ? 720 : 0)) - this.spinV) * Math.min(1, dt * 4);
     this.rot = (this.rot + this.spinV * dt) % 360;
-    this.spin.setAttribute('transform', `rotate(${this.rot + this.lock * 45})`);
+    this.spin.setAttribute('transform', `rotate(${this.rot})`);
     for (const n of this.nails) {
-      n.setAttribute('transform', `translate(0 ${-(gap + 11.5)})`);
+      n.setAttribute('transform', `translate(0 ${-(gap + 9)})`);
       n.setAttribute('fill', color);
     }
     this.cone.setAttribute('r', Math.max(6, s.spreadPx));
     this.cone.setAttribute('stroke', color);
     for (const a of this.arcs) a.setAttribute('stroke', color);
     this.dot.setAttribute('fill', color);
-    this.lockRing.setAttribute('opacity', this.lock * 0.9);
-    this.lockRing.setAttribute('r', 7 - this.lock * 2);
 
-    // Magazine ring: what's left, blue while it reloads, pulsing red when nearly empty.
+    // Magazine arc: what's left (it drains from the bottom up), blue while it reloads, pulsing red when nearly empty.
     const reloading = s.reload >= 0, frac = reloading ? s.reload : s.ammo;
     const low = !reloading && s.ammo <= 0.25 && s.frenzy <= 0;
-    const fl = s.flash, flash = fl > 0 ? FRENZY_TINT : fl < 0 ? '#ff4040' : null;
-    this.ring.setAttribute('stroke', flash && Math.abs(fl) > 0.3 ? flash : reloading ? '#5ab4ff' : low ? '#ff4040' : color);
-    this.ring.setAttribute('stroke-opacity', low ? 0.55 + 0.45 * Math.sin(this.time * 14) : reloading || flash ? 0.9 : 0.45);
-    const rr = RING + Math.max(0, gap - 8) * 0.5 + Math.max(0, fl) * 6;
-    this.ring.setAttribute('r', rr); this.ringBg.setAttribute('r', rr);
-    const c = 2 * Math.PI * rr;
-    this.ring.setAttribute('stroke-dasharray', `${c} ${c}`); this.ring.setAttribute('stroke-dashoffset', c * (1 - frac));
+    const fl = s.flash, flash = fl > 0 ? FRENZY_TINT : fl < 0 ? LOW : null;
+    this.ring.setAttribute('stroke', flash && Math.abs(fl) > 0.3 ? flash : reloading ? RELOAD : low ? LOW : color);
+    this.ring.setAttribute('stroke-opacity', low ? 0.6 + 0.4 * Math.sin(this.time * 14) : reloading || flash ? 0.9 : 0.5);
+    const rr = gap + 15 + Math.max(0, fl) * 4, L = 2 * Math.PI * rr * SPAN / 360, C = 2 * Math.PI * rr;
+    for (const c of [this.track, this.ring, this.win]) c.setAttribute('r', rr);
+    this.track.setAttribute('stroke-dasharray', `${L} ${C}`);
+    this.ring.setAttribute('stroke-dasharray', `${L * frac} ${C}`);
     this.ring.setAttribute('stroke-width', 2 + Math.abs(fl) * 2);
+    this.track.setAttribute('stroke', low ? LOW : reloading ? RELOAD : '#fff');
+    this.track.setAttribute('stroke-opacity', low || reloading ? 0.3 : 0.18);
     const showWin = reloading && !s.tried, pad = s.wide ? (ACTIVE.to - ACTIVE.from) / 2 : 0, wa = ACTIVE.from - pad, wb = ACTIVE.to + pad;
     this.win.setAttribute('opacity', showWin ? (frac >= wa && frac <= wb ? 1 : 0.7) : 0);
     if (showWin) {
-      this.win.setAttribute('r', rr);
-      this.win.setAttribute('stroke-dasharray', `${(wb - wa) * c} ${c * 2}`);
-      this.win.setAttribute('stroke-dashoffset', -wa * c);
+      this.win.setAttribute('stroke-dasharray', `${(wb - wa) * L} ${C * 2}`);
+      this.win.setAttribute('stroke-dashoffset', -wa * L);
     }
 
     this.count.style.display = s.count === '' ? 'none' : '';
@@ -5309,14 +5311,16 @@ class Reticle {
       this.mag[s.gun] = s.mag;
       this.magT = Math.max(0, this.magT - dt);
       this.countN.textContent = String(s.count); this.countM.textContent = `/${s.mag}`;
-      this.count.setAttribute('fill', this.magT > 0 ? FRENZY_TINT : reloading ? '#5ab4ff' : low ? '#ff4040' : '#fff');
-      this.count.setAttribute('transform', `translate(${rr + 7} 0) scale(${1 + Math.min(1, this.magT * 2) * 0.35})`);
+      this.count.setAttribute('fill', this.magT > 0 ? FRENZY_TINT : reloading ? RELOAD : low ? LOW : '#fff');
+      this.count.setAttribute('transform', `translate(${rr + 6} 0) scale(${1 + Math.min(1, this.magT * 2) * 0.35})`);
     }
 
+    this.hitT = Math.max(0, this.hitT - dt);
+    this.ticks.setAttribute('opacity', this.hitT / 0.12);
     this.killT = Math.max(0, this.killT - dt);
     const kt = this.killT / 0.25;
     this.x.setAttribute('opacity', kt);
-    this.x.setAttribute('transform', `scale(${1 + kt * 0.6})`);
+    this.x.setAttribute('transform', `scale(${1 + kt * 0.4})`);
   }
 }
 

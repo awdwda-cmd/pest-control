@@ -445,7 +445,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v45 · Dec 12, 11:18 PM</div>
+    <div id="ver">v46 · Dec 12, 11:23 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -3275,7 +3275,7 @@ class Arsenal {
     this.perks = { bounce: 0, boomEvery: 0, bounty: 1 }; this.nails = 0;
     // Set by the game each frame: you are aiming down sights, moving, in the air.
     this.aiming = false; this.moving = false; this.air = false;
-    this.bloom = 0; this.sinceShot = 9; this.bossHits = 0; this.spreadNow = 0; this.drawT = 0;
+    this.bloom = 0; this.sinceShot = 9; this.spreadNow = 0; this.drawT = 0;
     // reloadLen: this reload's full length (a jam adds to it); tried: active reload already attempted; flash: +1 perfect, -1 jam.
     this.reloadLen = 1; this.tried = false; this.flash = 0;
     // fling: how hard this shot throws the rats it kills; kx, kz: its flat direction, for knockback.
@@ -3314,7 +3314,6 @@ class Arsenal {
       if (this.reloadOf !== gun.id) this.reloadT = 0;
       else if ((this.reloadT -= dt) <= 0) { this.reloadT = 0; this.ammo[gun.id] = stats.mag; this.sfx.reloadEnd(gun.id); }
     }
-    this.bossHits = 0;
     this.cool -= dt; this.sinceShot += dt; this.drawT = Math.max(0, this.drawT - dt);
     this.flash -= Math.sign(this.flash) * Math.min(Math.abs(this.flash), dt * 2.5);
     const h = HANDLING[gun.id] || HANDLING.nail;
@@ -3369,7 +3368,7 @@ class Arsenal {
       const boss = this.boss, part = boss && boss.alive && boss.hitAt(x, y, z);
       // Close up, the scattergun throws what it kills much further.
       if (this.gunId === 'scatter') this.fling = 1 + 1.6 * Math.max(0, 1 - t / 9);
-      if (part) { boss.damage(this.perks.bounty, x, y, z, part); kills++; this.bossHits++; end = t; what = 'boss'; break; }
+      if (part) { boss.damage(this.perks.bounty, x, y, z, part); kills++; end = t; what = 'boss'; break; }
       // A nail into the wave's skin hits the pack rat nearest where it went in, moved there so it dies on the skin.
       if (rats.wave && insideWave(rats.wave, x, y, z)) {
         const i = rats.waveRat(world, x, z, struck);
@@ -7424,14 +7423,6 @@ night.moon.shadow.camera.layers.enable(1);
 renderer.autoClear = false;
 renderer.info.autoReset = false;
 let shotsSeen = 0;
-// Hit-stop: game time runs at `scale` for `left` real seconds. Big kills freeze a few frames (at most one per `cool`
-// s, so a minigun doesn't stutter); a round's last kill plays out in slow motion.
-const warp = { left: 0, scale: 1, cool: 0 };
-function hitstop(secs, scale) {
-  if (secs < 0.3 && (warp.cool > 0 || warp.left > 0)) return;
-  if (secs < 0.3) warp.cool = 0.5;
-  if (secs >= warp.left) { warp.left = secs; warp.scale = scale; }
-}
 
 // `gun` and `st` are the gun in hand and its stats, refreshed by buildHotbar whenever either can change.
 let world = null, mode = 'menu', run = null, toolIdx = 0, sprayCd = 0, gun = null, st = null;
@@ -7460,9 +7451,8 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
     multi.kill(); sfx.killTick(streak.count); reticle.kill();
     if (run.kind !== 'stress') earn(gold ? Math.round(GOLD.pay * mult * deck.n('gold')) : kind ? BITER.pay * mult * deck.n('bounty') : streak.cash);
     cardKill();
-    if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); reticle.hit(); hitstop(0.07, 0.05); }
+    if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); reticle.hit(); }
     if (gold) {
-      hitstop(0.1, 0.05);
       run.golds++; arsenal.frenzy = GOLD.frenzy;
       fx.burst(x, y + 0.5, z, 40, 1, 0.82, 0.2, 9, 20);
       sfx.goldCaught(); hud.toast(`GOLDEN RAT! +$${Math.round(GOLD.pay * mult * deck.n('gold'))} · FRENZY`);
@@ -7563,7 +7553,6 @@ function spawnFar(state) {
 function startRun(kind) {
   sfx.unlock();
   freshKit(save, kind === 'stress'); shop.reset(); hud.chimed = null;
-  warp.left = warp.cool = 0;
   if (world) world.dispose();
   const spec = kind === 'survival' ? SURVIVAL : STRESS;
   const seed = kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
@@ -7707,7 +7696,6 @@ hud.menu();
 const cardView = new CardView($('cards'), sfx, pickCard);
 surges.onCleared = () => {
   run.cardsDue++; run.cleared = run.wave;
-  hitstop(0.9, 0.25); sfx.duck(0.45, 1.2);
   // Savings pays a share of your cash for every round cleared.
   const n = deck.n('bank'), pay = Math.min(Math.round(n * 3000), Math.round(save.money * n));
   if (pay > 0 && run.kind !== 'stress') { earn(pay); hud.toast(`Savings +$${pay}`); }
@@ -7874,7 +7862,7 @@ function play(dt, time) {
   world.updateFlow(player.pos.x, player.pos.z);
   sounds(dt);
   spawnStep(dt);
-  if (run.cardsDue && !cardView.isOpen && warp.left <= 0) openCards();
+  if (run.cardsDue && !cardView.isOpen) openCards();
   goldStep(dt);
   const escaped = rats.escaped;
   waves.update(dt, world, player);
@@ -7912,10 +7900,7 @@ function play(dt, time) {
   player.aimPitch = Math.max(-0.9, Math.min(0.9, -view.pitch));
   // The class weapon fires itself; the arsenal still ticks (frenzy, the minigun's hum) with its trigger up.
   arsenal.aiming = view.aiming; arsenal.moving = player.speedNow > 1; arsenal.air = !player.grounded;
-  const hits = arsenal.update(dt, gun, firing && !gun.special, view.eye, tip, aim, world, st);
-  if (hits > 0) reticle.hit();
-  // One shot that drops a clump freezes the frame for a beat (the King's hits don't count).
-  if (hits - arsenal.bossHits >= (gun.id === 'scatter' ? 6 : 4)) hitstop(0.05, 0.05);
+  if (arsenal.update(dt, gun, firing && !gun.special, view.eye, tip, aim, world, st) > 0) reticle.hit();
   if (gun.special && cp.fire(dt, firing, view.eye, tip, aim, world, king, (arsenal.frenzy > 0 ? 2 : 1) * (1 + 0.6 * deck.level('glass')), shotDir, shotRight) > 0) reticle.hit();
   classCtx.world = world; classCtx.king = king; classCtx.resting = waves.resting;
   cp.update(dt, time, classCtx, save.money);
@@ -7950,9 +7935,6 @@ function tick(dt, time) {
   if (sfx.ctx) { music.attach(sfx.ctx, sfx.master); music.update(dt, mode, mode === 'menu' || mode === 'result' || waves.resting); }
   const inRun = mode === 'play' || mode === 'paused' || mode === 'shop' || mode === 'cards';
   setClass(document.body, 'inrun', inRun);
-  // Hit-stop slows game time only; the HUD and the music keep real time.
-  const real = dt;
-  if (mode === 'play') { warp.cool -= dt; if (warp.left > 0) { warp.left -= dt; dt *= warp.scale; } }
   if (world && mode === 'play' && !upright()) play(dt, time);
   if (world) {
     fx.update(mode === 'play' ? dt : 0);
@@ -7969,7 +7951,7 @@ function tick(dt, time) {
     if (mode === 'play') {
       const h = hudState;
       h.run = run; h.gun = gun; h.st = st; h.king = king; h.aimOn = aimer.on; h.sprayCd = sprayCd;
-      hud.update(real, h);
+      hud.update(dt, h);
     }
   } else {
     renderer.clear();

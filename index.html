@@ -122,6 +122,13 @@ body.touch #btnJump.shake { animation: jumpPulse 0.3s ease-in-out infinite alter
 .cls .cn { font-family: var(--display); font-size: 14px; color: var(--c); }
 .cls .cr { font-size: 10px; font-weight: 700; color: var(--text); line-height: 1.15; }
 .cls .cu { font-size: 9px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
+#powers { order: 3; width: 100%; display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.pchip { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 3px; background: rgba(10, 10, 12, 0.7); border: 1px solid var(--pc); }
+.pchip b { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--pc); color: #111; font-size: 13px; line-height: 1; }
+.pchip i { width: 44px; height: 5px; background: #000; border-radius: 2px; overflow: hidden; }
+.pchip s { display: block; height: 100%; background: var(--pc); text-decoration: none; }
+.pchip.ending { animation: pchipblink 0.25s steps(2) infinite; }
+@keyframes pchipblink { 50% { opacity: 0.35; } }
 #tally { order: 1; margin-top: 3px; height: 20px; font-family: var(--display); font-size: 16px; color: #7dff6a; text-shadow: 0 2px 0 #000; opacity: 0; transform-origin: right center; }
 #shopReady { order: 3; display: inline-block; margin-top: 3px; padding: 3px 9px; border-radius: 3px; border: 2px solid #000; background: var(--hazard); color: var(--hazard-ink); font-weight: 800; font-size: 12px; animation: pulse 1s ease-in-out 3; }
 @keyframes pulse { 50% { transform: scale(1.08); } }
@@ -418,6 +425,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
     <div id="money"><img class="hi" data-art="cash" alt=""><span id="moneyN"></span></div>
     <div id="souls" class="hidden"><div class="ball"><i id="soulsFill"></i></div><span id="soulsN"></span></div>
     <div id="tally"></div>
+    <div id="powers"></div>
     <div id="shopReady" class="hidden"><span id="shopReadyT">Upgrade ready</span> ·<span class="desk">B</span><span class="mob">tap the toolbox</span></div>  </div>
   <button id="btnPause" class="iconbtn" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button>
   <button id="btnShop" class="iconbtn shopbtn" aria-label="Shop"><img data-art="shop" alt=""></button>
@@ -445,7 +453,7 @@ body.touch #btnSkip { padding: 7px 14px; font-size: 13px; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v46 · Dec 12, 11:23 PM</div>
+    <div id="ver">v47 · Dec 12, 11:47 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -598,6 +606,19 @@ function gunStats(g, up) {
     pierce: g.pierce + (up.pierce || 0), heat: up.heat || 0,
   };
 }
+
+// Power-up drops (CoD style): from round `from`, each kill drops a token with chance (kills since the last drop) / `ramp`,
+// at most `perRound` a round and one on the street at a time; it lasts `life` s. Effects last `secs` s (nuke: instant).
+// The nuke's blast rolls out from you at `nukeSpeed` studs/s to `nukeReach`; insta-kill makes every nail a kill.
+const POWER = {
+  from: 2, ramp: 5000, perRound: 3, life: 20, reach: 2.6, nukeReach: 60, nukeSpeed: 90,
+  types: {
+    nuke: { name: 'Nuke', weight: 2, secs: 0, color: '#ff6a2a', glyph: '☢' },
+    cash: { name: 'Double Cash', weight: 3, secs: 20, color: '#58e05a', glyph: '$' },
+    insta: { name: 'Insta-Kill', weight: 2.5, secs: 20, color: '#c46aff', glyph: '☠' },
+    storm: { name: 'Nail Storm', weight: 2.5, secs: 10, color: '#ffd84a', glyph: '⚡' },
+  },
+};
 
 // Exterminator spray: a gas cloud where you aim that rats will not enter.
 const SPRAY = { cooldown: 25, radius: 8, duration: 9, range: 28 };
@@ -3279,7 +3300,7 @@ class Arsenal {
     // reloadLen: this reload's full length (a jam adds to it); tried: active reload already attempted; flash: +1 perfect, -1 jam.
     this.reloadLen = 1; this.tried = false; this.flash = 0;
     // fling: how hard this shot throws the rats it kills; kx, kz: its flat direction, for knockback.
-    this.fling = 1; this.kx = 0; this.kz = 0;
+    this.fling = 1; this.kx = 0; this.kz = 0; this.insta = false;
   }
 
   reset() { this.ammo = {}; this.reloadT = 0; this.reloadOf = null; this.cool = 0; this.frenzy = 0; this.nails = 0; this.bloom = 0; this.drawT = 0; this.flash = 0; }
@@ -3407,6 +3428,8 @@ class Arsenal {
   // One nail into rat i: true if it died. Bounty Hunter lands extra hits on a Biter.
   strike(i) {
     const rats = this.rats;
+    // Insta-Kill power-up: any nail kills, big rats and Biters included.
+    if (this.insta && !rats.dead[i]) { rats.kill(i); return true; }
     for (let k = rats.kind[i] ? this.perks.bounty : 1; k > 0; k--) if (rats.hit(i, this.kx, this.kz)) return true;
     return false;
   }
@@ -3738,6 +3761,17 @@ class Sfx {
   goldEscaped() { this.tone([880, 698.5, 587.3], 0.11, 'triangle', 0.14); }
   shopReady() { this.tone([1174.7, 1760], 0.07, 'sine', 0.12); }
   win() { this.play('cash', { vol: 0.5 }); this.play('levelup', { vol: 0.45, delay: 0.25 }); }
+  // Power-ups: a sparkle where one drops, a stinger per power when you grab it (all in D minor), ticks as it runs out.
+  powerDrop(x, z) { this.play('sparkle', { vol: 0.7, x, z, echo: 0.3 }); this.play('powerup', { vol: 0.25, rate: 1.3, x, z, delay: 0.1 }); }
+  powerPick(type) {
+    this.play('powerup', { vol: 0.6 });
+    if (type === 'nuke') { this.play('boom', { vol: 0.95, rate: 0.7 }); this.play('blast', { vol: 0.6, rate: 0.6, delay: 0.05 }); this.thump(70, 25, 0.9, 0.9); this.duck(0.35, 1.4); }
+    else if (type === 'cash') { this.play('cash', { vol: 0.6 }); this.tone([587.3, 880, 1174.7], 0.07, 'triangle', 0.12); }
+    else if (type === 'insta') { this.play('growl', { vol: 0.5, rate: 0.6 }); this.tone([293.7, 349.2, 440, 587.3], 0.06, 'sawtooth', 0.05); }
+    else { this.play('levelup', { vol: 0.5, rate: 1.1 }); this.tone([880, 1046.5, 1174.7, 1760], 0.05, 'square', 0.04); }
+  }
+  powerTick() { this.blip(1174.7, 0.05, 0.05); }
+  powerEnd() { this.tone([880, 587.3], 0.08, 'triangle', 0.08); }
 
   // A few synthesized notes in a row, for small interface cues.
   tone(freqs, step, type, vol) {
@@ -7350,6 +7384,146 @@ class Hud {
   }
 }
 
+// ---- powerups.js ----
+
+const POWER_TYPES = Object.keys(POWER.types);
+
+// A token's face: the power's glyph on its colour, drawn once per type.
+function tokenFace(t) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#111'; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.fill();
+  g.fillStyle = t.color; g.beginPath(); g.arc(64, 64, 56, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#111'; g.font = 'bold 78px "Segoe UI Symbol", "Apple Symbols", system-ui, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.glyph, 64, 70);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function tokenGlow() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
+
+// CoD-style power-up drops. Now and then a kill leaves a spinning token under a light beam; walk into it for a few
+// seconds of power. `cash` and `insta` are read by the game while they last; `onPick(type)` does the rest.
+class Powerups {
+  constructor(scene, sfx, host) {
+    this.sfx = sfx; this.onPick = null;
+    this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group);
+    const add = THREE.AdditiveBlending;
+    this.faces = {};
+    for (const id of POWER_TYPES) this.faces[id] = tokenFace(POWER.types[id]);
+    const rim = new THREE.MeshBasicMaterial({ color: 0x222222 });
+    this.faceMat = new THREE.MeshBasicMaterial({ map: this.faces.nuke });
+    this.coin = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.16, 28), [rim, this.faceMat, this.faceMat]);
+    this.coin.rotation.x = Math.PI / 2;
+    this.spin = new THREE.Group(); this.spin.add(this.coin); this.group.add(this.spin);
+    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, blending: add, depthWrite: false, side: THREE.DoubleSide });
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.8, 40, 16, 1, true), this.beamMat);
+    this.beam.position.y = 19; this.group.add(this.beam);
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tokenGlow(), color: 0xffffff, blending: add, depthWrite: false, transparent: true }));
+    this.glow.scale.setScalar(4.5); this.group.add(this.glow);
+    // The nuke's shock ring, rolling out along the street.
+    const rg = new THREE.RingGeometry(0.9, 1, 64); rg.rotateX(-Math.PI / 2);
+    this.ringMat = new THREE.MeshBasicMaterial({ color: 0xffa060, transparent: true, opacity: 0.8, blending: add, depthWrite: false });
+    this.ring = new THREE.Mesh(rg, this.ringMat); this.ring.visible = false; scene.add(this.ring);
+    // HUD: one chip per timed power, under the money: its glyph and a bar that drains.
+    this.chips = {};
+    for (const id of POWER_TYPES) {
+      const t = POWER.types[id];
+      if (!t.secs) continue;
+      const c = document.createElement('div');
+      c.className = 'pchip hidden'; c.style.setProperty('--pc', t.color);
+      c.innerHTML = `<b>${t.glyph}</b><i><s></s></i>`;
+      host.appendChild(c);
+      this.chips[id] = { el: c, bar: c.querySelector('s') };
+    }
+    this.reset();
+  }
+
+  reset() {
+    this.drop = null; this.since = 0; this.dropsThisRound = 0; this.round = 0; this.last = '';
+    this.left = { cash: 0, insta: 0, storm: 0 };
+    this.nuke = null; this.group.visible = false; this.ring.visible = false;
+    for (const id in this.chips) setClass(this.chips[id].el, 'hidden', true);
+  }
+
+  get cash() { return this.left.cash > 0; }
+  get insta() { return this.left.insta > 0; }
+
+  // A rat died at x, y, z (shot, stomped, burned...). Maybe it leaves a token.
+  kill(x, y, z, run) {
+    if (run.kind !== 'survival' || run.wave < POWER.from) return;
+    if (run.wave !== this.round) { this.round = run.wave; this.dropsThisRound = 0; }
+    this.since++;
+    if (this.drop || this.dropsThisRound >= POWER.perRound || Math.random() >= this.since / POWER.ramp) return;
+    let w = 0;
+    for (const id of POWER_TYPES) if (id !== this.last) w += POWER.types[id].weight;
+    let r = Math.random() * w, type = POWER_TYPES[0];
+    for (const id of POWER_TYPES) { if (id === this.last) continue; if ((r -= POWER.types[id].weight) <= 0) { type = id; break; } }
+    this.since = 0; this.dropsThisRound++; this.last = type;
+    this.drop = { type, x, y, z, t: POWER.life };
+    this.faceMat.map = this.faces[type]; this.faceMat.needsUpdate = true;
+    const col = new THREE.Color(POWER.types[type].color);
+    this.beamMat.color.copy(col); this.glow.material.color.copy(col);
+    this.group.position.set(x, y, z); this.group.visible = true;
+    this.sfx.powerDrop(x, z);
+  }
+
+  // Returns the nuke's ring radius while it rolls out (the game kills rats inside it), else 0.
+  update(dt, player, time) {
+    const d = this.drop;
+    if (d) {
+      d.t -= dt;
+      // Blinks over its last 5 seconds, faster near the end.
+      const blink = d.t > 5 || Math.sin(time * (d.t > 2 ? 12 : 24)) > 0;
+      this.group.visible = blink && d.t > 0;
+      this.spin.position.y = 1.5 + Math.sin(time * 3) * 0.2;
+      this.spin.rotation.y = time * 2.4;
+      this.glow.position.y = this.spin.position.y;
+      const p = player.pos;
+      if (d.t <= 0) { this.drop = null; this.group.visible = false; }
+      else if (Math.hypot(p.x - d.x, p.z - d.z) < POWER.reach && p.y < d.y + 4) this.pick(d.type, p);
+    }
+    for (const id in this.left) {
+      const was = this.left[id];
+      if (was <= 0) continue;
+      this.left[id] = Math.max(0, was - dt);
+      if (Math.ceil(this.left[id]) !== Math.ceil(was) && this.left[id] > 0 && this.left[id] < 3) this.sfx.powerTick();
+      if (this.left[id] === 0) this.sfx.powerEnd();
+    }
+    for (const id in this.chips) {
+      const c = this.chips[id], s = this.left[id];
+      setClass(c.el, 'hidden', s <= 0);
+      if (s > 0) { setStyle(c.bar, 'width', `${Math.round((s / POWER.types[id].secs) * 100)}%`); setClass(c.el, 'ending', s < 3); }
+    }
+    const n = this.nuke;
+    if (!n) return 0;
+    n.r += POWER.nukeSpeed * dt;
+    this.ring.visible = true;
+    this.ring.position.set(n.x, n.y + 0.2, n.z); this.ring.scale.set(n.r, 1, n.r);
+    this.ringMat.opacity = 0.8 * (1 - n.r / POWER.nukeReach);
+    if (n.r >= POWER.nukeReach) { this.nuke = null; this.ring.visible = false; return 0; }
+    return n.r;
+  }
+
+  pick(type, p) {
+    this.drop = null; this.group.visible = false;
+    const t = POWER.types[type];
+    if (t.secs) this.left[type] = t.secs;
+    if (type === 'nuke') this.nuke = { x: p.x, y: p.y, z: p.z, r: 0 };
+    this.sfx.powerPick(type);
+    this.onPick?.(type, t);
+  }
+}
+
 // ---- main.js ----
 
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -7396,6 +7570,7 @@ const deck = new Deck();
 const arsenal = new Arsenal(rats, fx, sfx);
 const gas = new Gas(scene);
 rats.clouds = gas.clouds;
+const powers = new Powerups(scene, sfx, $('powers'));
 const poison = new Poison(scene);
 rats.baits = poison.baits;
 poison.onLand = (b) => {
@@ -7430,27 +7605,29 @@ let world = null, mode = 'menu', run = null, toolIdx = 0, sprayCd = 0, gun = nul
 let cardsAt = 0;
 const tip = new THREE.Vector3();
 
-const earn = (n) => { run.earned += n; save.money += n; tally.add(n); };
+const earn = (n) => { if (powers.cash) n *= 2; run.earned += n; save.money += n; tally.add(n); };
 rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
   // Shot rats fling away from you; poisoned ones just keel over in a green puff.
-  const kx = x - player.pos.x, kz = z - player.pos.z, kl = Math.hypot(kx, kz) || 1, toxic = cause === 'poison';
+  const kx = x - player.pos.x, kz = z - player.pos.z, kl = Math.hypot(kx, kz) || 1, sick = cause === 'poison', nuked = cause === 'nuke';
   // Rats the King tramples or slams are his, not yours: no pay, no streak.
   if (cause === 'king') { fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, 1.4); sfx.ratDeath(x, z); return; }
-  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, gold ? 1.6 : toxic ? 0.12 : cause === 'fling' ? 2.6 : arsenal.fling);
+  fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, gold ? 1.6 : sick ? 0.12 : cause === 'fling' || nuked ? 2.6 : arsenal.fling);
   if (run) cp.kill(x, y, z, gold, kind, player.pos);
-  if (toxic) {
-    fx.burst(x, y + 0.3, z, 6, 0.25, 1, 0.6, 2.5, -1);
-    // Poison pays at your streak's rate but doesn't build the streak, chains or surges: shooting does that.
-    if (run) { run.kills++; run.poisoned++; if (run.kind !== 'stress') earn(streak.cash); }
+  if (sick || nuked) {
+    if (sick) fx.burst(x, y + 0.3, z, 6, 0.25, 1, 0.6, 2.5, -1);
+    else fx.burst(x, y + 0.4, z, 6, 1, 0.6, 0.25, 6, 8);
+    // Poison and the nuke pay at your streak's rate but don't build the streak, chains or surges: shooting does that.
+    if (run) { run.kills++; if (sick) run.poisoned++; if (run.kind !== 'stress') earn(streak.cash); }
     // Plague: the dying rat passes its sickness on.
-    const sick = deck.n('plague');
-    if (sick && world) { let k = 0; rats.forEachNear(world, x, z, 3.5, (j) => { if (k < sick && rats.sicken(j)) k++; }); }
+    const spread = sick ? deck.n('plague') : 0;
+    if (spread && world) { let k = 0; rats.forEachNear(world, x, z, 3.5, (j) => { if (k < spread && rats.sicken(j)) k++; }); }
   } else if (run) {
     run.kills++; surges.kill();
     const mult = streak.kill();
     multi.kill(); sfx.killTick(streak.count); reticle.kill();
     if (run.kind !== 'stress') earn(gold ? Math.round(GOLD.pay * mult * deck.n('gold')) : kind ? BITER.pay * mult * deck.n('bounty') : streak.cash);
     cardKill();
+    powers.kill(x, y, z, run);
     if (kind) { fx.burst(x, y + 0.4, z, 30, 0.5, 0.05, 0.05, 8, 25); gfx.blood(x, y, z, 1.6, 6); sfx.biterDeath(x, z); reticle.hit(); }
     if (gold) {
       run.golds++; arsenal.frenzy = GOLD.frenzy;
@@ -7558,7 +7735,7 @@ function startRun(kind) {
   const seed = kind === 'stress' ? 4242 : (Math.random() * 1e9) | 0;
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
-  fx.clear(); gfx.clear(); gas.clear(); poison.clear(); arsenal.reset(); tally.clear(); streak.reset(); multi.reset(); night.reset();
+  fx.clear(); gfx.clear(); gas.clear(); powers.reset(); poison.clear(); arsenal.reset(); tally.clear(); streak.reset(); multi.reset(); night.reset();
   rats.escaped = 0; biter.reset(); onyou.clear();
   if (king) king.remove();
   if (kind === 'survival') ensureKing();
@@ -7691,6 +7868,10 @@ const hud = new Hud({
   onPickClass: (id) => { save.cls = id; persist(); sfx.tier(1); hud.menu(); },
 });
 hud.menu();
+powers.onPick = (type, t) => {
+  if (type === 'storm') arsenal.frenzy = Math.max(arsenal.frenzy, t.secs);
+  if (type === 'nuke') { view.shake = Math.max(view.shake, 3); const p = player.pos; fx.burst(p.x, p.y + 1, p.z, 60, 1, 0.6, 0.25, 14, 10); }
+};
 
 // ---------- run cards ----------
 const cardView = new CardView($('cards'), sfx, pickCard);
@@ -7787,6 +7968,13 @@ function goldStep(dt) {
   sfx.goldAppears();
 }
 
+// Nuke: everything inside the rolling blast ring dies (not the golden rat or the King).
+function nukeStep(r) {
+  const n = powers.nuke;
+  if (!n) return;
+  rats.forEachNear(world, n.x, n.z, r, (i) => { if (!rats.dead[i] && !rats.gold[i] && Math.hypot(rats.x[i] - n.x, rats.z[i] - n.z) < r) rats.kill(i, 'nuke'); });
+}
+
 function stomp() {
   const p = player.pos;
   let n = 0;
@@ -7869,6 +8057,9 @@ function play(dt, time) {
   // The wave shakes the street and gets louder as it bears down on you.
   if (waves.w) { view.shake = Math.max(view.shake, waves.near * (waves.w.phase === 'gather' ? 0.25 : 0.7)); sfx.stampede(waves.near); }
   gas.update(dt);
+  const nukeR = powers.update(dt, player, time);
+  if (nukeR) nukeStep(nukeR);
+  arsenal.insta = powers.insta;
   poison.update(dt);
   for (const b of poison.baits) if (b.fly <= 0 && b.doses > 0 && Math.random() < dt * 4) fx.burst(b.x + (Math.random() - 0.5), b.y + 0.4, b.z + (Math.random() - 0.5), 1, 0.2, 1, 0.7, 0.8, -2.5);
 
@@ -7962,7 +8153,7 @@ requestAnimationFrame(frame);
 
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
 window.__game = { rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar,
-  RAT, SURGE, KING, GUNS, GUN_UPS, GEAR_UPS, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
+  RAT, SURGE, KING, GUNS, GUN_UPS, GEAR_UPS, POWER, powers, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>
 

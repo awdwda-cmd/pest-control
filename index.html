@@ -458,6 +458,8 @@ body.dying #hud, body.dying #hint { visibility: hidden; }
 #death.skip .dSkip { opacity: 1; }
 #death .dFade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.8s; }
 #death.out .dFade { opacity: 1; }
+
+.capcode { margin-top: 8px; text-align: center; font-family: var(--display); font-size: 13px; letter-spacing: 0.1em; color: #9a968c; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -508,7 +510,7 @@ body.dying #hud, body.dying #hint { visibility: hidden; }
 
 <div id="menu">
   <div class="panel menu">
-    <div id="ver">v54 · Dec 13, 6:32 PM</div>
+    <div id="ver">v55 · Dec 13, 11:37 PM</div>
     <div class="head">
       <img id="logo" data-art="logo" alt="Pest Control">
     </div>
@@ -778,13 +780,23 @@ const SURGE = {
   survival: { gap: 12, gapMin: 6, size: 60, perRound: 25, speedUp: 0.035, speedMax: 0.9, biteUp: 0.06, regenDown: 0.05,
     // Heat scales each round's rat count (by `count` per point), surges per second (by its root) and rat speed: a round that
     // left you above `target` health turns it up, a near death down (`gain` x the miss). Under `relief` health no new rats come.
-    // It first moves after round `from`. Past heat 1.3, `tough` per point of the rats are big ones that take two nails (max half).
-    heat: { from: 3, min: 0.8, max: 3, target: 0.5, gain: 0.7, count: 0.4, speed: 0.15, tough: 0.3 }, relief: 0.35,
+    // It first moves after round `from`.
+    heat: { from: 3, min: 0.8, max: 3, target: 0.5, gain: 0.7, count: 0.4, speed: 0.15 }, relief: 0.35,
     // From round `lateFrom`, `late` of each surge bursts up through the street round you (`ground` before that), and
     // closer in (`lateRing` studs).
     ground: 0.5, late: 0.8, lateFrom: 9, lateRing: [7, 14] },
   // Survival rats this far (walking) from you sink back into the sewers and come up again in the next surge.
   recycle: 100,
+  // Seconds of warning (warn.js) before a nest pours, a street hole bursts, and before a round's flood.
+  warn: { nest: 1.6, street: 0.75, flood: 2.4 },
+  // A round's shape: pours `before` size until `at` of its rats are out, then one flood `size` times bigger (the next
+  // pour waits `wait` s more), then tapering down to `min` size at the end.
+  flood: { at: 0.4, before: 1, size: 2.4, wait: 2, after: 1.4, min: 0.6 },
+  // When `charge` or fewer rats are left in a round, they all come straight at you.
+  charge: 8,
+  // From round `from`, each round adds `behind` to the chance a surge's first nest is behind you, `reach` to pounce
+  // reach and speed and `climb` to climbing speed (up to each max).
+  fury: { from: 5, behind: 0.1, behindMax: 0.6, reach: 0.06, reachMax: 0.4, climb: 0.12, climbMax: 0.8 },
 };
 
 // Sealing a nest (seals.js): hold G for `hold` s within `reach` studs. A seal lasts `life` s of round time (`lifeDown` less
@@ -1922,12 +1934,13 @@ function streetDecals(c, alleys) {
     const k = Math.floor(R() * 4), g = quad(k, DECALS.size[k] * (0.85 + R() * 0.3));
     g.rotateX(-Math.PI / 2); g.rotateY(R() * 6.28); g.translate(x, y, z); geo.push(g);
   };
-  for (let n = 0; n < D / 0.6; n++) {
+  // Sparse, and mostly up on the sidewalks: in the gutters, where the rats run, litter reads as rats on a phone.
+  for (let n = 0; n < D / 1.4; n++) {
     const z = R() * D, side = R() < 0.5, r = R();
-    if (r < 0.55) litter(side ? BL + 1 + R() * (SWL - BL - 2) : BR - 1 - R() * (BR - SWR - 2), z, CURB + 0.012);
+    if (r < 0.85) litter(side ? BL + 1 + R() * (SWL - BL - 2) : BR - 1 - R() * (BR - SWR - 2), z, CURB + 0.012);
     else litter(side ? SWL + 0.4 + R() * 1.2 : SWR - 0.4 - R() * 1.2, z, 0.012);
   }
-  for (let n = 0; n < SIDE.len / 1.5; n++) litter(BR + R() * SIDE.len, R() < 0.5 ? sd.z0 + 0.5 + R() * (SIDE.walk - 1) : sd.r1 + 0.5 + R() * (SIDE.walk - 1), CURB + 0.012);
+  for (let n = 0; n < SIDE.len / 3; n++) litter(BR + R() * SIDE.len, R() < 0.5 ? sd.z0 + 0.5 + R() * (SIDE.walk - 1) : sd.r1 + 0.5 + R() * (SIDE.walk - 1), CURB + 0.012);
   // Each alley's two side walls get a few posters at eye height and a big tag lower down.
   for (const a of alleys) {
     for (const [z, face] of [[a.z0 + 0.03, 0], [a.z1 - 0.03, Math.PI]]) {
@@ -2539,7 +2552,10 @@ class Viewmodel {
 
 // ---- rats.js ----
 
-const HUNT = 1, FLEE = 2, INWAVE = 3, SPLASH = 4, EAT = 5, SICK = 6;
+const HUNT = 1, FLEE = 2, INWAVE = 3, SPLASH = 4, EAT = 5, SICK = 6, FEAST = 7;
+// A lone rat passing a fresh heap of dead rats (FEED.heap kills in a cell, fading over FEED.fade s) stops to eat for
+// FEED.time s, so stragglers gather where you've been killing instead of being hunted down one by one.
+const FEED = { heap: 3, fade: 6, time: [1, 2], alone: 1.2, clear: 6 };
 
 // Tints multiplied onto the rat's pale fur texture: dirty brown-greys, so the horde isn't all one rat.
 const COATS = [[0.5, 0.44, 0.4], [0.38, 0.35, 0.34], [0.58, 0.47, 0.36], [0.3, 0.28, 0.28], [0.48, 0.46, 0.46]];
@@ -2623,9 +2639,25 @@ class Rats {
   }
 
   setWorld(world) {
+    this.world = world;
     const G = world.gw * world.gd;
     this.cellCount = new Int32Array(G); this.cellStart = new Int32Array(G);
     this.n = 0; this.hurts.length = 0; this.pack = 0; this.pvx = this.pvz = 0; this.lastPx = null;
+    this.heap = new Float32Array(G); this.heapT = new Float32Array(G);
+    // Late-round fury (surge.js): pounce reach and climbing grow; charge: the round's last rats all come at you.
+    this.reachK = 1; this.climbK = 1; this.charge = false;
+  }
+
+  heapAt(c) { return this.heap[c] * Math.exp(-(this.time - this.heapT[c]) / FEED.fade); }
+
+  // Rats within r of (x, z) flinch back from you for t s: they stop biting and scatter a step.
+  flinch(world, x, z, r, t) {
+    this.forEachNear(world, x, z, r, (i) => {
+      if (this.kind[i] || this.state[i] !== HUNT) return;
+      const dx = this.x[i] - x, dz = this.z[i] - z, d = Math.hypot(dx, dz) + 1e-3;
+      this.state[i] = FLEE; this.timer[i] = t; this.lunge[i] = 0; this.cool[i] = Math.max(this.cool[i], t + 0.6);
+      this.vx[i] = (dx / d) * 7; this.vz[i] = (dz / d) * 7;
+    });
   }
 
   spawn(x, z, y, state, ax, az, R) {
@@ -2649,6 +2681,7 @@ class Rats {
     // Killed mid-pounce: onKill throws it further.
     this.air = this.lunge[i] > 0;
     if (this.state[i] === INWAVE && this.wave && this.burn[i] <= 0) this.wave.shot++;
+    if (this.heap) { const c = this.cell[i]; this.heap[c] = this.heapAt(c) + 1; this.heapT[c] = this.time; }
     if (this.onKill) this.onKill(this.x[i], this.y[i], this.z[i], this.yaw[i], this.size[i], this.gold[i], cause, this.kind[i]);
   }
 
@@ -2843,6 +2876,12 @@ class Rats {
       } else if (st === INWAVE && (!wave || (wave.phase === 'charge' && d2p < 5 && Math.random() < dt * 2))) st = HUNT;
       else if (st === EAT) { if ((this.timer[i] -= dt) <= 0) { st = SICK; this.timer[i] = POISON.sick[0] + Math.random() * (POISON.sick[1] - POISON.sick[0]); } }
       else if (st === SICK && (this.timer[i] -= dt) <= 0) { this.kill(i, 'poison'); continue; }
+      else if (st === FEAST && ((this.timer[i] -= dt) <= 0 || d2p < FEED.clear * FEED.clear || this.charge)) st = HUNT;
+      if (this.charge && !this.gold[i] && (st === FLEE || st === SPLASH)) st = HUNT;
+      // A straggler with no pack round it, crossing a heap of the dead, stops to eat.
+      if (st === HUNT && !this.kind[i] && !this.gold[i] && !this.charge && (i + this.frame) % 8 === 0 && d2p > FEED.clear * FEED.clear && cc[c] <= 1 && this.heapAt(c) >= FEED.heap) {
+        st = FEAST; this.timer[i] = FEED.time[0] + Math.random() * (FEED.time[1] - FEED.time[0]);
+      }
       // A hunting rat near a tray leaves you for it; reaching it, it takes one dose.
       let bait = null;
       if (st === HUNT && baits.length && !this.gold[i] && !this.kind[i]) {
@@ -2871,14 +2910,14 @@ class Rats {
 
       // seat: 1 once a pack rat is on its spot on the wave (it only climbs the wave there), 0 while it runs to it.
       let dvx = 0, dvz = 0, seat = 1;
-      const sp = this.speed[i];
+      const sp = this.speed[i] * (this.charge && !this.gold[i] ? 1.35 : 1);
       // Hunting rats near you climb anything up to the height you're standing at.
       const above = py > y + 0.7, climber = st === HUNT && d2p < 144 && !bait;
       this.cool[i] -= dt;
       if (st === HUNT) {
         const d = Math.sqrt(d2p) + 1e-4;
         if (d < 8 && !bait) packNow++;
-        const coast = d2p > far2 && (i % TH.every) !== beat && !this.kind[i] && !bait && this.lunge[i] === 0;
+        const coast = !this.charge && d2p > far2 && (i % TH.every) !== beat && !this.kind[i] && !bait && this.lunge[i] === 0;
         if (coast) { dvx = this.vx[i]; dvz = this.vz[i]; }
         else if (this.kind[i]) {
           this.stalkers.push(i);
@@ -2910,7 +2949,7 @@ class Rats {
           dvx = dvz = this.vx[i] = this.vz[i] = 0;
           if ((this.lunge[i] += dt) >= 0) {
             this.lunge[i] = RAT.lungeTime;
-            dvx = this.vx[i] = (dpx / d) * sp * RAT.lungeSpeed; dvz = this.vz[i] = (dpz / d) * sp * RAT.lungeSpeed;
+            dvx = this.vx[i] = (dpx / d) * sp * RAT.lungeSpeed * this.reachK; dvz = this.vz[i] = (dpz / d) * sp * RAT.lungeSpeed * this.reachK;
           }
         } else if (d < 18 && pathDist[c] * CELL < d * 1.35 + 3) {
           // Open ground to you: lead where you're going, and come round from this rat's own side so the pack
@@ -2927,7 +2966,7 @@ class Rats {
             const ul = Math.hypot(ux, uz) + 1e-4; ux /= ul; uz /= ul;
           }
           dvx = ux * sp; dvz = uz * sp;
-          if (this.cool[i] <= 0 && d < RAT.lungeRange && d > 1.2 && !above && (pack >= RAT.packMin || Math.random() < dt * RAT.dart)) {
+          if (this.cool[i] <= 0 && d < RAT.lungeRange * this.reachK && d > 1.2 && !above && (pack >= RAT.packMin || Math.random() < dt * RAT.dart)) {
             this.lunge[i] = -RAT.tell; this.cool[i] = 1.5 + Math.random() * 1.5; this.tells.push(i);
             dvx = dvz = 0;
           }
@@ -2957,6 +2996,8 @@ class Rats {
         if (l > cap) { dvx *= cap / l; dvz *= cap / l; }
       } else if (st === SPLASH) {
         dvx = this.vx[i] * (1 - dt * 1.2); dvz = this.vz[i] * (1 - dt * 1.2);
+      } else if (st === FEAST) {
+        dvx = dvz = 0;
       } else if (st === EAT) {
         // Nose in the tray.
         let d = Math.atan2(this.tx[i] - x, this.tz[i] - z) - this.yaw[i];
@@ -3058,12 +3099,12 @@ class Rats {
       const g = hgt[world.cellOf(x, z)];
       // Sunk a little into the skin, so they read as part of the heap rather than sitting on top of it.
       const target = st === INWAVE ? g + Math.max(0, this.wh[i] * wave.lift * wave.k - 0.15) * seat : g;
-      if (climbing) y += RAT.climbSpeed * dt;
+      if (climbing) y += RAT.climbSpeed * this.climbK * dt;
       else if (y < target) y = Math.min(target, y + 9 * dt); else y = Math.max(target, y - 16 * dt);
       if (y < g) y = g;
       // Pack rats on the wave scramble up it, nose high, each at its own angle.
       const wavePitch = st === INWAVE ? (0.25 + 0.3 * Math.sin(this.flank[i] * 21.3)) * seat : 0;
-      this.pitch[i] += ((climbing ? 1.2 : this.lunge[i] > 0 ? 0.3 : this.lunge[i] < 0 ? -0.3 : st === EAT ? -0.35 : wavePitch) - this.pitch[i]) * Math.min(1, dt * 12);
+      this.pitch[i] += ((climbing ? 1.2 : this.lunge[i] > 0 ? 0.3 : this.lunge[i] < 0 ? -0.3 : st === EAT || st === FEAST ? -0.35 : wavePitch) - this.pitch[i]) * Math.min(1, dt * 12);
 
       const ox = this.x[i], oz = this.z[i];
       this.x[i] = x; this.y[i] = y; this.z[i] = z;
@@ -3188,6 +3229,8 @@ class FX {
     this.cLife = new Float32Array(CORPSES); this.cData = new Float32Array(CORPSES * 5); this.cVy = new Float32Array(CORPSES); this.cFloor = new Float32Array(CORPSES); this.cHead = 0;
     // Flung corpses: sideways velocity, tumble angle and its spin.
     this.cVx = new Float32Array(CORPSES); this.cVz = new Float32Array(CORPSES); this.cRoll = new Float32Array(CORPSES); this.cSpin = new Float32Array(CORPSES);
+    // Pinned: carried by a nail into a wall or the street and held there while the nail stays; fresh: this frame's corpse.
+    this.cPin = new Uint8Array(CORPSES); this.fresh = -1;
     this.groundAt = () => 0; this.wallAt = () => false;
 
     this.gore = null;
@@ -3221,9 +3264,18 @@ class FX {
     const sp = (4 + Math.random() * 5) * power, side = (Math.random() - 0.5) * 0.8;
     this.cVx[i] = (kx - kz * side) * sp; this.cVz[i] = (kz + kx * side) * sp;
     this.cVy[i] = (6 + Math.random() * 5) * power; this.cFloor[i] = floor;
-    this.cRoll[i] = 0; this.cSpin[i] = (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10);
+    this.cRoll[i] = 0; this.cSpin[i] = (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10); this.cPin[i] = 0; this.fresh = i;
     this.gore.decals.blood(x, floor, z, 0.7 + Math.random() * 1.1);
     this.gore.blood(x, y + 0.4, z, 1, 14);
+  }
+
+  // The rat this frame's nail killed goes with the nail to where it stuck (x, y, z), skewered along its yaw.
+  pin(x, y, z, yaw) {
+    const i = this.fresh, d = this.cData;
+    if (i < 0 || this.cPin[i] || Math.hypot(d[i * 5] - x, d[i * 5 + 2] - z) > 7) return;
+    d[i * 5] = x; d[i * 5 + 1] = y - this.ratH * d[i * 5 + 4] * 0.5; d[i * 5 + 2] = z; d[i * 5 + 3] = yaw;
+    this.cVx[i] = this.cVz[i] = this.cVy[i] = 0; this.cRoll[i] = 1.3 + Math.random() * 0.5; this.cPin[i] = 1; this.cLife[i] = 14;
+    this.gore.blood(x, y, z, 0.8, 6);
   }
 
   burst(x, y, z, n, r, g, b, speed, grav) {
@@ -3251,11 +3303,12 @@ class FX {
 
   update(dt) {
     const tmp = new THREE.Matrix4(), rot = new THREE.Matrix4();
+    this.fresh = -1;
     for (let i = 0; i < CORPSES; i++) {
       if (this.cLife[i] <= 0) continue;
       this.cLife[i] -= dt;
       const d = this.cData, s = d[i * 5 + 4], sink = Math.max(0, 1.5 - this.cLife[i]) * 0.5;
-      if (d[i * 5 + 1] > this.cFloor[i] || this.cVy[i] > 0) {
+      if (this.cPin[i]) { /* held by its nail */ } else if (d[i * 5 + 1] > this.cFloor[i] || this.cVy[i] > 0) {
         // In flight: tumble, stop dead against walls, land on whatever is below (a car roof, the curb).
         const nx = d[i * 5] + this.cVx[i] * dt, nz = d[i * 5 + 2] + this.cVz[i] * dt;
         if (this.wallAt(nx, nz)) { this.cVx[i] = 0; this.cVz[i] = 0; } else { d[i * 5] = nx; d[i * 5 + 2] = nz; this.cFloor[i] = this.groundAt(nx, nz); }
@@ -3878,7 +3931,7 @@ class Arsenal {
   hitscan(o, m, dx, dy, dz, world, stats) {
     const rats = this.rats;
     const wall = raySolids(world.solids, o.x, o.y, o.z, dx, dy, dz, 90);
-    let kills = 0, end = wall, pierce = stats.pierce, what = wall < 90 ? 'wall' : null;
+    let kills = 0, end = wall, pierce = stats.pierce, what = wall < 90 ? 'wall' : null, killT = -99;
     const bounce = this.perks.bounce + (stats.bounce || 0), boom = stats.boom && this.perks.boomEvery ? Math.min(stats.boom, this.perks.boomEvery) : stats.boom || this.perks.boomEvery;
     const struck = [];
     const hitR2 = RAT.hitR * RAT.hitR;
@@ -3889,6 +3942,7 @@ class Arsenal {
       const boss = this.boss, part = boss && boss.alive && boss.hitAt(x, y, z);
       // Close up, the scattergun throws what it kills much further.
       if (this.gunId === 'scatter') this.fling = 1 + 1.6 * Math.max(0, 1 - t / 9);
+      else if (this.gunId === 'mini') this.fling = 0.6;
       if (part) { boss.damage(this.perks.bounty, x, y, z, part); kills++; end = t; what = 'boss'; break; }
       // A nail into the wave's skin hits the pack rat nearest where it went in, moved there so it dies on the skin.
       if (rats.wave && insideWave(rats.wave, x, y, z)) {
@@ -3916,7 +3970,7 @@ class Arsenal {
             // One nail hits a tough rat once, not on every step it marches through it.
             struck.push(i); pierce--;
             if (stats.heat) this.ignite(world, rats.x[i], rats.y[i], rats.z[i], stats.heat);
-            if (this.strike(i)) { kills++; if (bounce) kills += this.ricochet(world, i, struck, bounce); }
+            if (this.strike(i)) { kills++; killT = t; if (bounce) kills += this.ricochet(world, i, struck, bounce); }
           }
         }
       }
@@ -3926,6 +3980,9 @@ class Arsenal {
     const hx = o.x + dx * end, hy = o.y + dy * end, hz = o.z + dz * end;
     const n = what === 'wall' ? faceNormal(world.solids, hx, hy, hz, dx, dy, dz) : null;
     this.gfx.tracer(this.gunId, m, hx, hy, hz, dx, dy, dz, what, n, this.tint);
+    // A nail that killed and then stuck close behind carries the rat with it (main.js pins the corpse there).
+    if (what === 'wall' && end - killT < 6) this.onPin?.(hx, hy, hz, dx, dy, dz);
+    if (what !== 'rat' && what !== 'boss') kills += this.onLand?.(hx, hy, hz) || 0;
     if (boom && ++this.nails % boom === 0) kills += this.blast(world, hx, hy, hz);
     return kills;
   }
@@ -3977,6 +4034,7 @@ class Arsenal {
 
   // Heated nails light the rats around each hit; level 2+ fires spread one rat further per level.
   ignite(world, x, y, z, level) {
+    this.onHeat?.(x, z, level);
     const rats = this.rats, r = 0.9 + 0.45 * level;
     let n = 0;
     rats.forEachNear(world, x, z, r, (j) => {
@@ -3990,7 +4048,7 @@ class Arsenal {
 // ---- sfx.js ----
 
 const LOOP_PAD = 0.1; // seconds of wrap-around audio at each end of a loop file (tools/prep_sounds.py)
-const LOOPS = ['city', 'chatter', 'squeals', 'scurry', 'stampede', 'mini_fire'];
+const LOOPS = ['city', 'stampede', 'mini_fire'];
 // Most copies of one sound allowed at once, so a 40-rat multikill doesn't stack 40 splats.
 const VOICES = { rattle: 3, hammer: 2, bang: 3, splat: 5, squeak: 3, step: 2, bite: 2, nail: 6, scatter: 3, thunk: 6, air: 3, blast: 3, echo: 4, shell: 4, tink: 5, gnaw: 2, hiss: 2, growl: 2, shriek: 3 };
 const MUTE_KEY = 'pest-sound-off';
@@ -4217,14 +4275,6 @@ class Sfx {
     this.play('splat', { vol: 0.7, vary: 0.15, x, z });
     const t = this.ctx?.currentTime ?? 0;
     if (t - this.t.squeak > 0.07 && Math.random() < 0.45) { this.t.squeak = t; this.play('squeak', { vol: 0.42, vary: 0.18, x, z }); }
-  }
-
-  // near: rats within about 10 studs; moving: how many of those are running; total: rats on the street.
-  horde(near, moving, total) {
-    if (!this.ctx) return;
-    this.fade('chatter', Math.min(1, near / 22) * 0.35, 0.25);
-    this.fade('squeals', Math.min(1, total / 250) * 0.1 + Math.min(1, near / 40) * 0.18 + (this.waveOn ? 0.2 : 0), 0.4);
-    this.fade('scurry', Math.min(1, moving / 30) * 0.35, 0.2);
   }
 
   // A rat wave charging: a stampede of tiny feet that builds up, then drops away.
@@ -4868,8 +4918,8 @@ class WaveBody {
 // often a rat wave bursts straight out of the ground (wave.js). Survival rounds and their breaks live here too.
 class SurgeDirector {
   // spawn(x, z, radius, state, ax, az) places one rat and returns its index or -1.
-  constructor(rats, fx, sfx, waves, spawn) {
-    this.rats = rats; this.fx = fx; this.sfx = sfx; this.waves = waves; this.spawn = spawn;
+  constructor(rats, fx, sfx, waves, spawn, warn) {
+    this.rats = rats; this.fx = fx; this.sfx = sfx; this.waves = waves; this.spawn = spawn; this.warn = warn;
     this.pours = [];
     this.onCleared = null; // runs once each time a round is finished
   }
@@ -4879,7 +4929,7 @@ class SurgeDirector {
     this.kps = 0; this.kills = 0; this.sampleT = 0; this.recycleT = 0;
     this.t = 2; this.low = 1; this.unplaced = 0;
     this.waveT = WAVE.first;
-    this.rats.maxBiters = RAT.maxBiters;
+    this.rats.maxBiters = RAT.maxBiters; this.rats.charge = false; this.rats.reachK = this.rats.climbK = 1; this.behind = 0;
   }
 
   kill() { this.kills++; }
@@ -4897,6 +4947,12 @@ class SurgeDirector {
     const r = this.rats, S = SURGE.survival;
     // A round ends, and its break starts, only when its last rat is dead.
     // Auto rounds: the next round pours in as soon as this one has finished spawning, with no break.
+    // The round's last few rats stop scurrying about and all come straight at you, so a round never ends in a search.
+    if (run.waveLeft <= 0 && !this.pours.length && !r.charge) {
+      let left = 0;
+      for (let i = 0; i < r.n && left <= SURGE.charge; i++) if (!r.dead[i] && !r.gold[i]) left++;
+      if (left > 0 && left <= SURGE.charge) r.charge = true;
+    }
     if (run.waveLeft <= 0 && !this.pours.length && (r.n === r.golds.length || auto) && !run.bossUp) {
       if (run.wave > 0 && !run.rested && !auto) { run.rested = true; this.waves.rest(); this.onCleared?.(); return `Round ${run.wave} cleared! Break time.${run.wave === 1 ? ' Stand on a rat hole to seal it.' : ''}`; }
       if (run.wave > 0 && !run.rested) this.onCleared?.();
@@ -4905,8 +4961,13 @@ class SurgeDirector {
       if (run.wave >= S.heat.from) run.heat = Math.min(S.heat.max, Math.max(S.heat.min, run.heat + S.heat.gain * (this.low - S.heat.target)));
       this.low = 1;
       run.wave++;
-      run.waveLeft = Math.round((50 + 40 * Math.pow(run.wave, 1.4)) * (1 + S.heat.count * (run.heat - 1)));
-      r.maxBiters = RAT.maxBiters + Math.floor(run.wave / 2);
+      run.waveLeft = run.waveTotal = Math.round((50 + 40 * Math.pow(run.wave, 1.4)) * (1 + S.heat.count * (run.heat - 1)));
+      run.flooded = run.wave < 2;
+      r.maxBiters = RAT.maxBiters + Math.floor(run.wave / 2); r.charge = false;
+      // Late rounds get harder by how rats act, not by tougher rats: more come from behind you, they pounce from
+      // further and climb faster, one step a round from FURY.from.
+      const F = SURGE.fury, step = Math.max(0, run.wave - F.from + 1);
+      this.behind = Math.min(F.behindMax, F.behind * step); r.reachK = 1 + Math.min(F.reachMax, F.reach * step); r.climbK = 1 + Math.min(F.climbMax, F.climb * step);
       this.t = 1.5;
       if (run.wave >= 2) this.waveT = Math.min(this.waveT, 4);
       return `Round ${run.wave}: ${run.waveLeft} rats${run.heat > was + 0.01 ? ' · the horde grows' : run.heat < was - 0.01 ? ' · the horde eases off' : ''}`;
@@ -4922,11 +4983,15 @@ class SurgeDirector {
     }
     if ((this.t -= dt) > 0) return null;
     this.t = Math.max(S.gapMin, S.gap - 0.35 * run.wave) / Math.sqrt(run.heat);
-    const size = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round((S.size + S.perRound * run.wave) * run.heat + this.kps * SURGE.pace));
+    // A round's shape: one big warned flood about FLOOD.at through it, then pours taper from big to sparse.
+    const L = SURGE.flood, done = 1 - run.waveLeft / (run.waveTotal || 1), flood = !run.flooded && done >= L.at;
+    const shape = flood ? L.size : done < L.at ? L.before : Math.max(L.min, L.after - (L.after - L.min) * (done - L.at) / (1 - L.at));
+    const size = Math.min(run.waveLeft, run.spec.cap - r.n, Math.round(((S.size + S.perRound * run.wave) * run.heat + this.kps * SURGE.pace) * shape));
     if (size < 1) return null;
+    if (flood) { run.flooded = true; this.t += L.wait; }
     run.waveLeft -= size;
     const late = run.wave >= S.lateFrom;
-    const msg = this.surge(world, world.nests, player, size, speed, late ? S.late : run.wave >= 2 ? S.ground : 0, true, late ? S.lateRing : SURGE.ring);
+    const msg = this.surge(world, world.nests, player, size, speed, late ? S.late : run.wave >= 2 ? S.ground : 0, true, late ? S.lateRing : SURGE.ring, flood);
     // Rats with nowhere to come up (every hole sealed and no room to dig) wait for the next surge.
     run.waveLeft += this.unplaced; this.unplaced = 0;
     return msg;
@@ -4946,7 +5011,7 @@ class SurgeDirector {
   // Picks the nests nearest you, one on the far side of you if there is one, and splits `size` rats between them.
   // A `ground` share bursts up through the street in a ring round you instead, from three sides at once.
   // round: these rats come out of the round's count, so any the rat cap holds back go back into it.
-  surge(world, nests, player, size, speed, ground, round = true, ring = SURGE.ring) {
+  surge(world, nests, player, size, speed, ground, round = true, ring = SURGE.ring, big = false) {
     const p = player.pos, [lo, hi] = SURGE.near;
     // Nests behind a closed gate can't reach you, and sealed ones stay shut; each sealed nest near you makes more of
     // the surge dig up through the street, and with every nest shut it all does.
@@ -4954,42 +5019,53 @@ class SurgeDirector {
     const close = live.filter(([, d]) => d <= hi), byDist = live.filter(([n]) => !n.seal).sort((a, b) => a[1] - b[1]);
     if (!byDist.length) ground = 1;
     else if (ground > 0 && close.length) ground = Math.min(SEAL.digMax, ground + SEAL.dig * close.filter(([n]) => n.seal).length);
-    const up = Math.round(size * ground);
+    const up = Math.round(size * ground), holes = [];
     if (up > 0) {
-      const holes = [], a0 = Math.random() * 6.28;
+      const a0 = Math.random() * 6.28;
       for (let k = 0; k < 3; k++) for (let tries = 0; tries < 8; tries++) {
         const a = a0 + (k * 6.28) / 3 + (Math.random() - 0.5) * 0.8, d = ring[0] + Math.random() * (ring[1] - ring[0]);
         const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
         if (x < 2 || z < 2 || x > world.W - 2 || z > world.D - 2) continue;
         const c = world.cellOf(x, z);
         if (world.blocked[c] || world.hgt[c] > 0.6 || world.dist[c] >= 1e9) continue;
-        holes.push({ x, z, y: 0, ax: x, az: z, kind: 'manhole' });
+        holes.push({ x, z, y: 0, ax: x, az: z, kind: 'manhole', street: true });
         break;
       }
-      for (const h of holes) this.open(h, Math.ceil(up / holes.length), speed, round);
+      for (const h of holes) this.open(h, Math.ceil(up / holes.length), speed, round, SURGE.warn.street);
       if (holes.length) size -= up;
     }
     if (!byDist.length) { if (!holes.length) this.unplaced += size; return up >= 40 && holes.length ? `SURGE! ${up} rats digging up` : null; }
     const inRing = byDist.filter(([, d]) => d >= lo && d <= hi);
     const pool = (inRing.length >= 2 ? inRing : byDist).map(([n]) => n);
-    const pick = [pool[0]];
-    const other = pool.find((n) => (n.x - p.x) * (pool[0].x - p.x) + (n.z - p.z) * (pool[0].z - p.z) < 0);
+    // Late rounds: more often the first nest is the one most behind where you're looking.
+    // The rig faces opposite the camera (player.js), so its yaw's (sin, cos) is where you're looking.
+    const fx = Math.sin(player.yaw || 0), fz = Math.cos(player.yaw || 0), ahead = (n) => (n.x - p.x) * fx + (n.z - p.z) * fz;
+    const first = Math.random() < this.behind ? pool.reduce((a, b) => (ahead(b) < ahead(a) ? b : a)) : pool[0];
+    const pick = [first];
+    const other = pool.find((n) => (n.x - p.x) * (first.x - p.x) + (n.z - p.z) * (first.z - p.z) < 0);
     if (other) pick.push(other);
-    for (const n of pool) if (pick.length < SURGE.nests && !pick.includes(n)) pick.push(n);
+    for (const n of pool) if (pick.length < SURGE.nests + (big ? 1 : 0) && !pick.includes(n)) pick.push(n);
     const each = Math.ceil(size / pick.length);
     let left = size;
     for (const n of pick) {
       const k = Math.min(each, left);
       left -= k;
       if (k <= 0) break;
-      this.open(n, k, speed, round);
+      this.open(n, k, speed, round, big ? SURGE.warn.flood : SURGE.warn.nest, big);
     }
     return size + up >= 40 ? `SURGE! ${size + up} rats pouring out` : null;
   }
 
-  open(n, k, speed, round) {
-    this.pours.push({ n, left: k, rate: k / SURGE.pour, acc: 1, speed, round });
-    this.fx.burst(n.x, n.y + 0.3, n.z, Math.min(40, 10 + k), 0.36, 0.31, 0.27, 10, 25);
+  // wait: seconds of warning (warn.js) before the rats come out; big: a round's flood.
+  open(n, k, speed, round, wait = 0, big = false) {
+    const s = { n, left: k, rate: k / SURGE.pour, acc: 1, speed, round, wait, total: wait, big };
+    this.pours.push(s);
+    if (wait <= 0) this.go(s);
+  }
+
+  go(s) {
+    const n = s.n;
+    this.fx.burst(n.x, n.y + 0.3, n.z, Math.min(40, 10 + s.left), 0.36, 0.31, 0.27, 10, 25);
     this.sfx.surge(n.x, n.z);
   }
 
@@ -5001,10 +5077,11 @@ class SurgeDirector {
 
   // Rats pour out over SURGE.pour seconds, flung out of the hole before they start hunting; sealing it cuts them off.
   pour(dt, run) {
-    const r = this.rats, cap = run.spec.cap, H = SURGE.survival.heat, tough = Math.min(0.5, H.tough * (run.heat - 1.3));
+    const r = this.rats, cap = run.spec.cap;
     for (let q = this.pours.length - 1; q >= 0; q--) {
       const s = this.pours[q], n = s.n;
       if (n.seal) { if (s.round) run.waveLeft += s.left; this.pours.splice(q, 1); continue; }
+      if (s.wait > 0) { this.warn.tick(s, dt); if ((s.wait -= dt) <= 0) this.go(s); continue; }
       s.acc += s.rate * dt;
       while (s.acc >= 1 && s.left > 0 && r.n < cap) {
         s.acc--; s.left--;
@@ -5014,7 +5091,6 @@ class SurgeDirector {
         const v = 7 + Math.random() * 6;
         r.vx[i] = Math.cos(out) * v; r.vz[i] = Math.sin(out) * v;
         r.timer[i] = 0.25 + Math.random() * 0.4; r.speed[i] *= s.speed;
-        if (s.round && Math.random() < tough) { r.hp[i] = 2; r.size[i] *= 1.3; }
       }
       if (s.left > 0 && r.n >= cap) { if (s.round) run.waveLeft += s.left; s.left = 0; }
       if (s.left <= 0) this.pours.splice(q, 1);
@@ -9166,9 +9242,254 @@ class Seals {
   }
 }
 
+// ---- death.js ----
+
+// Death, in real time: you drop to the street, then a cut to a crane shot rising over your body as the rats pile
+// on; letterbox and a title, then black and the results. Any click or key skips once DIE_T.skip has passed.
+const DIE_T = { fall: 0.6, hold: 0.45, crane: 3.4, fade: 0.8, skip: 1.5 };
+const DIE_END = DIE_T.fall + DIE_T.hold + DIE_T.crane;
+
+class DeathCam {
+  constructor(camera, player, sfx) {
+    this.camera = camera; this.player = player; this.sfx = sfx;
+    this.t = 0; this.yaw = 0; this.on = false; this.self = false; this.at = new THREE.Vector3();
+    const skip = () => { if (this.on && this.t > DIE_T.skip && this.t < DIE_END) this.t = DIE_END; };
+    addEventListener('pointerdown', skip); addEventListener('keydown', skip);
+  }
+
+  start(yaw, run) {
+    this.on = true; this.t = 0; this.yaw = yaw; this.self = false;
+    this.sfx.play('grunt', { vol: 0.9, rate: 0.8 }); this.sfx.play('thud', { vol: 0.9, rate: 0.7, delay: DIE_T.fall });
+    $('dSub').textContent = `ROUND ${run.wave} · ${run.kills} RATS`;
+    const d = $('death'); d.className = '';
+    setTimeout(() => d.classList.add('on'), 30);
+  }
+
+  // Returns true once the fade to black has finished.
+  update(dt) {
+    this.t += dt;
+    const p = this.player.pos, fwdX = -Math.sin(this.yaw), fwdZ = -Math.cos(this.yaw), r = this.player.rig.root, d = $('death'), cam = this.camera;
+    const f = Math.min(1, this.t / DIE_T.fall) ** 2;
+    // You go over backwards: the body tips about its feet, the eye follows the head down.
+    r.rotation.order = 'YXZ'; r.rotation.x = f * Math.PI / 2; r.position.y = p.y + 0.5 * f;
+    this.self = this.t > DIE_T.fall + DIE_T.hold;
+    if (!this.self) {
+      const a = f * Math.PI / 2, back = 4.3 * Math.sin(a);
+      cam.position.set(p.x - fwdX * back, p.y + 0.7 + 3.8 * Math.cos(a), p.z - fwdZ * back);
+      cam.rotation.set(f * 1.25, this.yaw, f * 0.5, 'YXZ');
+    } else {
+      // Crane: from just over the body up and back, turning a little, always looking at its chest.
+      const k = Math.min(1, (this.t - DIE_T.fall - DIE_T.hold) / DIE_T.crane), e = 1 - (1 - k) ** 3;
+      this.at.set(p.x - fwdX * 2, p.y + 0.6, p.z - fwdZ * 2);
+      const ang = this.yaw + 0.5 + 0.6 * e, dist = 2.2 + 4.5 * e;
+      cam.position.set(this.at.x + Math.sin(ang) * dist, this.at.y + 2.4 + 13 * e, this.at.z + Math.cos(ang) * dist);
+      cam.lookAt(this.at);
+      d.classList.add('title');
+    }
+    if (this.t > DIE_T.skip) d.classList.add('skip');
+    if (this.t >= DIE_END) d.classList.add('out');
+    return this.t >= DIE_END + DIE_T.fade;
+  }
+
+  stop() { this.on = false; this.self = false; $('death').className = 'hidden'; this.player.rig.root.rotation.x = 0; }
+}
+
+// ---- horde.js ----
+
+// The horde's sound, placed: four sectors round you (ahead-left, ahead-right, behind-left, behind-right), each its own
+// chatter, squeal and scurry loops panned to where its rats are, so you can hear a pack you can't see. Behind is
+// muffled and a little louder. A few rats are single squeaks at their spot; a crowd is the chatter loop.
+// The squeal layer tires after HORDE.tire s at full pitch (so it doesn't wear the ear), a rout cuts it to silence,
+// and rats eating crunch where they eat.
+const HORDE = { reach: 16, tire: 10, rest: 4, tiredTo: 0.3, hush: 1.3 };
+const LAYERS = ['chatter', 'squeals', 'scurry'];
+
+class HordeVoice {
+  constructor(sfx) {
+    this.sfx = sfx; this.sec = null;
+    this.n = [0, 0, 0, 0]; this.mv = [0, 0, 0, 0]; this.sx = [0, 0, 0, 0]; this.sz = [0, 0, 0, 0]; this.pan = [0, 0, 0, 0];
+    this.near = 0; this.moving = 0; this.hushT = 0; this.peakT = 0; this.calmT = 0; this.tired = 1; this.t = 0;
+    this.oneT = [0, 0, 0, 0]; this.crunchT = 0;
+  }
+
+  build() {
+    const s = this.sfx, c = s.ctx;
+    if (!c || !s.bufs.loop_chatter) return false;
+    this.sec = [0, 1, 2, 3].map((k) => {
+      const pan = c.createStereoPanner(), out = c.createGain();
+      pan.connect(s.bus);
+      if (k >= 2) { const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; out.connect(lp); lp.connect(pan); } else out.connect(pan);
+      const layer = {};
+      for (const name of LAYERS) {
+        const buf = s.bufs['loop_' + name], src = c.createBufferSource(), g = c.createGain();
+        src.buffer = buf; src.loop = true; src.loopStart = 0.1; src.loopEnd = buf.duration - 0.1;
+        g.gain.value = 0; src.connect(g); g.connect(out);
+        src.start(0, 0.1 + Math.random() * (buf.duration - 0.2));
+        layer[name] = g;
+      }
+      return { pan, out, layer };
+    });
+    return true;
+  }
+
+  // A rout: one shriek (sfx.rout) and then the horde goes quiet for a moment.
+  hush() { this.hushT = HORDE.hush; }
+
+  // Returns nothing; leaves `near` (rats within 10 studs) and `moving` for the music's heat.
+  update(dt, rats, world, pos, yaw, waveOn) {
+    if (!this.sec && !this.build()) return;
+    const c = this.sfx.ctx, now = c.currentTime, cs = Math.cos(yaw), sn = Math.sin(yaw);
+    const n = this.n, mv = this.mv, sx = this.sx, sz = this.sz, pan = this.pan;
+    n.fill(0); mv.fill(0); sx.fill(0); sz.fill(0); pan.fill(0);
+    let near = 0, moving = 0, eaters = 0, ex = 0, ez = 0;
+    rats.forEachNear(world, pos.x, pos.z, HORDE.reach, (i) => {
+      const dx = rats.x[i] - pos.x, dz = rats.z[i] - pos.z, d = Math.hypot(dx, dz) + 1e-3;
+      const st = rats.state[i];
+      if (st === EAT || st === FEAST) { if (Math.random() * ++eaters < 1) { ex = rats.x[i]; ez = rats.z[i]; } return; }
+      const right = (dx * cs - dz * sn) / d, fwd = -(dx * sn + dz * cs) / d;
+      const k = (fwd < 0 ? 2 : 0) + (right > 0 ? 1 : 0), run = rats.vx[i] * rats.vx[i] + rats.vz[i] * rats.vz[i] > 4;
+      n[k]++; sx[k] += rats.x[i]; sz[k] += rats.z[i]; pan[k] += right;
+      if (run) mv[k]++;
+      if (d < 10) { near++; if (run) moving++; }
+    });
+    this.near = near; this.moving = moving;
+    this.hushT = Math.max(0, this.hushT - dt);
+    // The squeals tire after HORDE.tire s near full and come back after HORDE.rest s of calm.
+    let loud = 0;
+    for (let k = 0; k < 4; k++) loud += n[k];
+    if (loud > 25) { this.peakT += dt; this.calmT = 0; } else if ((this.calmT += dt) > HORDE.rest) this.peakT = 0;
+    const want = this.peakT > HORDE.tire ? HORDE.tiredTo : 1;
+    this.tired += (want - this.tired) * Math.min(1, dt / (want < this.tired ? 3 : 1.5));
+    const hush = this.hushT > 0 ? 0 : 1, total = rats.n;
+    for (let k = 0; k < 4; k++) {
+      const s = this.sec[k], cnt = n[k], back = k >= 2 ? 1.2 : 1;
+      s.pan.pan.setTargetAtTime(cnt ? Math.max(-0.85, Math.min(0.85, (pan[k] / cnt) * 0.9)) : (k % 2 ? 0.6 : -0.6), now, 0.15);
+      s.out.gain.setTargetAtTime(hush * back, now, hush ? 0.4 : 0.04);
+      const crowd = Math.min(1, Math.max(0, (cnt - 4) / 12));
+      s.layer.chatter.gain.setTargetAtTime(crowd * 0.32, now, 0.25);
+      s.layer.scurry.gain.setTargetAtTime(Math.min(1, mv[k] / 14) * 0.3, now, 0.2);
+      const sq = Math.min(1, total / 250) * 0.03 + Math.min(1, cnt / 18) * 0.14 + (waveOn ? 0.06 : 0);
+      s.layer.squeals.gain.setTargetAtTime(sq * this.tired, now, 0.4);
+      // A few rats: single squeaks from where they are, not a crowd loop.
+      if (hush && cnt > 0 && cnt < 6 && (this.oneT[k] -= dt) <= 0) {
+        this.oneT[k] = 0.5 + Math.random() * 0.6;
+        this.sfx.play('squeak', { vol: 0.3, vary: 0.2, x: sx[k] / cnt, z: sz[k] / cnt });
+      }
+    }
+    if (eaters && hush && (this.crunchT -= dt) <= 0) {
+      this.crunchT = 0.22 + Math.random() * 0.2;
+      this.sfx.play('gnaw', { vol: 0.25 + Math.min(0.3, eaters * 0.03), vary: 0.15, x: ex, z: ez });
+    }
+  }
+}
+
+// ---- warn.js ----
+
+// The tell before a pour (surge.js): for `t` s the hole rattles, scratches and puffs dust, red eyes crowd the dark of
+// it, a faint red glow pulses there and a squeal rises, all placed at the hole so you can turn to it by ear. A street
+// burst gets a shorter tell: the asphalt cracks, dust jumps and the ground knocks. A flood's tell is louder.
+class PourWarnings {
+  constructor(fx, gfx, sfx) { this.fx = fx; this.gfx = gfx; this.sfx = sfx; }
+
+  // s: a pour ({ n, wait, total, big }); called each frame while it waits.
+  tick(s, dt) {
+    const n = s.n, street = n.kind === 'manhole' && n.street, k = 1 - s.wait / s.total, y = n.y || 0;
+    s.beat = (s.beat ?? 0) - dt;
+    if (s.beat > 0) return;
+    s.beat = street ? 0.16 : 0.34 - 0.18 * k;
+    const r = Math.random, x = n.x, z = n.z, g = this.gfx;
+    if (street) {
+      if (!s.cracked) { s.cracked = true; g.holes.add(x, 0.03, z, 0, 1, 0, 1.6 + r() * 0.5, 9, 6); }
+      this.fx.burst(x + (r() - 0.5), y + 0.1, z + (r() - 0.5), 5, 0.42, 0.38, 0.33, 3.5, 12);
+      this.sfx.play('land', { vol: 0.35 + 0.35 * k, rate: 0.5 + 0.2 * r(), x, z });
+      return;
+    }
+    // Eyes: pairs of red pinpricks that blink on and off in the hole, more of them as it fills.
+    for (let e = 0; e < 1 + Math.round(3 * k); e++) {
+      const a = r() * 6.28, d = r() * 0.6, ex = x + Math.cos(a) * d, ez = z + Math.sin(a) * d, ey = y + 0.2 + r() * 0.3, side = 0.1;
+      for (const o of [-side, side]) g.glow.add({ p: [ex + o * Math.cos(a + 1.57), ey, ez + o * Math.sin(a + 1.57)], size: 0.16, frame: FRAME.GLOW, life: 0.3 + r() * 0.2, fade: 2, col: [1, 0.12, 0.05, 1] });
+    }
+    g.glow.add({ p: [x, y + 0.4, z], size: 1.6 + 1.4 * k, frame: FRAME.GLOW, life: 0.4, fade: 0, col: [1, 0.15, 0.08, 0.3 + 0.35 * k] });
+    this.fx.burst(x, y + 0.25, z, 2 + Math.round(4 * k), 0.3, 0.27, 0.23, 2.5, 6);
+    this.sfx.rattle(x, z, Math.min(1, k + (s.big ? 0.4 : 0)));
+    this.sfx.play('squeak', { vol: (0.3 + 0.4 * k) * (s.big ? 1.3 : 1), rate: 0.75 + 0.6 * k, vary: 0.05, x, z });
+  }
+}
+
+// ---- payoffs.js ----
+
+// Payoffs for gathering rats: kick or shoot a tray rats are feeding at and it bursts, poisoning every feeder at once;
+// a heated nail into a gas cloud flash-burns every rat in it. Each pays PAYOFF.each a rat on top of the kills.
+const PAYOFF = { each: 3, tray: 1.1, feeders: 3.2, flash: 40 };
+
+class Payoffs {
+  // pay(n, x, z): bonus money at a spot.
+  constructor(rats, poison, gas, fx, sfx, pay) {
+    this.rats = rats; this.poison = poison; this.gas = gas; this.fx = fx; this.sfx = sfx; this.pay = pay; this.gfx = null;
+  }
+
+  // A kick or a nail landing at (x, y, z): bursts a tray within reach that rats are feeding at.
+  hitTray(x, y, z, reach = PAYOFF.tray) {
+    for (const b of this.poison.baits) {
+      if (b.fly > 0 || Math.hypot(b.x - x, b.z - z) > reach || Math.abs(b.y - y) > 1.5) continue;
+      return this.burstTray(b);
+    }
+    return 0;
+  }
+
+  burstTray(b) {
+    const r = this.rats;
+    let n = 0;
+    r.forEachNear(r.world, b.x, b.z, PAYOFF.feeders, (i) => {
+      const st = r.state[i];
+      if (r.dead[i] || r.kind[i] || r.gold[i] || Math.hypot(r.x[i] - b.x, r.z[i] - b.z) > PAYOFF.feeders) return;
+      if (st === EAT || st === SICK || st === FEAST || st === HUNT) { r.kill(i, 'poison'); n++; }
+    });
+    // The tray flips and a green cloud of poison bursts off it.
+    const g = this.gfx, rnd = Math.random;
+    for (let k = 0; k < 14; k++) {
+      const a = rnd() * 6.28, u = 2 + rnd() * 4;
+      g.smoke.add({ p: [b.x, b.y + 0.3, b.z], v: [Math.cos(a) * u, 1 + rnd() * 2, Math.sin(a) * u], size: 0.5, grow: 2 + rnd(), frame: FRAME.SMOKE + ((rnd() * 4) | 0), life: 0.9 + rnd() * 0.5, fade: 1, drag: 3, col: [0.3, 0.9, 0.5, 0.5] });
+    }
+    for (let k = 0; k < 16; k++) {
+      const a = rnd() * 6.28, u = 3 + rnd() * 6;
+      g.glow.add({ mode: 1, p: [b.x, b.y + 0.3, b.z], v: [Math.cos(a) * u, 4 + rnd() * 6, Math.sin(a) * u], size: 0.05, len: 0.03, frame: FRAME.GLOW, life: 0.5 + rnd() * 0.3, grav: 25, col: [0.3, 1, 0.7, 1] });
+    }
+    this.sfx.play('splat', { vol: 0.9, rate: 0.8, x: b.x, z: b.z });
+    this.sfx.play('hiss', { vol: 0.7, rate: 0.9, x: b.x, z: b.z, delay: 0.04 });
+    b.doses = 0;
+    if (n) this.pay(n * PAYOFF.each, b.x, b.z);
+    return n;
+  }
+
+  // Heated nails at (x, z): a gas cloud there goes up in one flash, lighting every rat inside it.
+  flash(x, z, level) {
+    const cl = this.gas.clouds.find((c) => !c.flashed && Math.hypot(c.x - x, c.z - z) < c.r + 0.5);
+    if (!cl) return 0;
+    cl.flashed = true;
+    const r = this.rats;
+    let n = 0;
+    r.forEachNear(r.world, cl.x, cl.z, cl.r + 1, (i) => {
+      if (n >= PAYOFF.flash || r.dead[i] || r.kind[i] || r.burn[i] > 0 || Math.hypot(r.x[i] - cl.x, r.z[i] - cl.z) > cl.r + 1) return;
+      r.ignite(i, level); n++;
+    });
+    const g = this.gfx, rnd = Math.random;
+    for (let k = 0; k < 18; k++) {
+      const a = rnd() * 6.28, d = rnd() * cl.r;
+      g.glow.add({ p: [cl.x + Math.cos(a) * d, cl.y + 0.4 + rnd() * 0.8, cl.z + Math.sin(a) * d], v: [0, 2 + rnd() * 2, 0], size: 0.8, grow: 2.4 + rnd(), frame: FRAME.SMOKE + ((rnd() * 4) | 0), life: 0.35 + rnd() * 0.3, fade: 2, drag: 2, col: [1, 0.5 + rnd() * 0.2, 0.15, 1] });
+    }
+    this.sfx.play('blast', { vol: 0.5, rate: 1.3, x: cl.x, z: cl.z });
+    this.sfx.play('hiss', { vol: 0.6, rate: 0.6, x: cl.x, z: cl.z });
+    cl.life = Math.min(cl.life, 0.4);
+    if (n) this.pay(n * PAYOFF.each, cl.x, cl.z);
+    return n;
+  }
+}
+
 // ---- main.js ----
 
 const touch = matchMedia('(pointer: coarse)').matches;
+const CAPTEST = new URLSearchParams(location.search).has('captest');
 // Phones play sideways: while held upright the game freezes behind a "turn your phone" card.
 const upright = () => touch && innerHeight > innerWidth;
 document.body.classList.toggle('touch', touch);
@@ -9229,7 +9550,9 @@ poison.onLand = (b) => {
   sfx.play('clatter', { vol: 0.45, rate: 1.3, x: b.x, z: b.z });
 };
 const waves = new WaveDirector(rats, fx, sfx, spawnNear);
-const surges = new SurgeDirector(rats, fx, sfx, waves, spawnNear);
+const pourWarn = new PourWarnings(fx, null, sfx);
+const payoffs = new Payoffs(rats, poison, gas, fx, sfx, (n) => { if (run.kind !== 'stress') earn(n); sfx.play('cash', { vol: 0.35 }); });
+const surges = new SurgeDirector(rats, fx, sfx, waves, spawnNear, pourWarn);
 const waveBody = new WaveBody(scene);
 const player = new Player(scene);
 const view = new FirstPersonCamera(camera);
@@ -9257,7 +9580,10 @@ crate.onRoll = () => { run.crates++; };
 crate.onSteal = () => { save.money += CRATE.price; hud.toast('A RAT RAN OFF WITH THE CRATE!'); };
 const gfx = new GunFX(scene, vm.scene, sfx);
 arsenal.onBlast = (x, y, z) => { night.boom(x, y, z); view.shake = Math.max(view.shake, 1.1 * Math.max(0, 1 - Math.hypot(x - player.pos.x, z - player.pos.z) / 28)); };
-gfx.groundAt = fx.groundAt; gfx.eye = view.eye; fx.gore = gfx; arsenal.gfx = gfx; stations.gfx = gfx;
+gfx.groundAt = fx.groundAt; gfx.eye = view.eye; fx.gore = gfx; arsenal.gfx = gfx; pourWarn.gfx = gfx; payoffs.gfx = gfx;
+arsenal.onPin = (x, y, z, dx, dy, dz) => fx.pin(x - dx * 0.3, y - dy * 0.3, z - dz * 0.3, Math.atan2(dx, dz));
+arsenal.onLand = (x, y, z) => payoffs.hitTray(x, y, z);
+arsenal.onHeat = (x, z, level) => payoffs.flash(x, z, level); stations.gfx = gfx;
 const biter = new BiterDirector(scene, rats, sfx, gfx, kit.rat, spawnFar);
 const onyou = new OnYou(vm.root, kit.rat, $('dmg'), $('claw'), $('btnJump'), $('gnaw'));
 const cp = new ClassPlay({ scene, rats, fx, sfx, arsenal, vm, view, night, gfx, touch });
@@ -9285,6 +9611,9 @@ rats.onKill = (x, y, z, yaw, s, gold, cause, kind) => {
   // Rats the King tramples or slams are his, not yours: no pay, no streak.
   if (cause === 'king') { fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, 1.4); sfx.ratDeath(x, z); return; }
   fx.ratDeath(x, y, z, yaw, s, kx / kl, kz / kl, (gold ? 1.6 : sick ? 0.12 : cause === 'fling' || nuked || arsenal.blastAt ? 2.6 : cause === 'kick' ? BOOT.fling : arsenal.fling) * (rats.air ? 1.6 : 1));
+  // Each gun kills its own way: the scattergun bursts rats close up, the minigun shreds them where they stand.
+  if (!cause && !arsenal.blastAt && arsenal.gunId === 'scatter' && arsenal.fling > 1.8) { gfx.blood(x, y + 0.3, z, 1.5, 10); fx.burst(x, y + 0.3, z, 8, 0.4, 0.05, 0.05, 6, 25); }
+  else if (!cause && !arsenal.blastAt && arsenal.gunId === 'mini') gfx.blood(x, y + 0.3, z, 1.4, 6);
   if (run) cp.kill(x, y, z, gold, kind, player.pos);
   if (sick || nuked) {
     if (sick) fx.burst(x, y + 0.3, z, 6, 0.25, 1, 0.6, 2.5, -1);
@@ -9423,7 +9752,7 @@ function startRun(kind) {
   world = buildWorld(scene, spec, seed, kit);
   rats.setWorld(world);
   gates.build(world, kind === 'stress');
-  stations.build(world, kind === 'survival'); seals.build(world, kind === 'survival'); sealAt = null; sealT = 0; sealOn = null; perks.reset(); arsenal.wide = false; vm.drinkT = 0; vm.kickT = 0; kickCd = 0; routKills.length = 0; routAt = -9;
+  stations.build(world, kind === 'survival'); seals.build(world, kind === 'survival'); sealAt = null; sealT = 0; sealOn = null; perks.reset(); arsenal.wide = false; vm.drinkT = 0; vm.kickT = 0; kickCd = 0; graceBite = 0; graceCd = 0; routKills.length = 0; routAt = -9;
   crate.reset(world, kind === 'survival');
   fx.clear(); gfx.clear(); gas.clear(); powers.reset(); poison.clear(); arsenal.reset(); tally.clear(); streak.reset(); multi.reset(); night.reset();
   rats.escaped = 0; biter.reset(); onyou.clear();
@@ -9437,6 +9766,9 @@ function startRun(kind) {
   vm.setSkins(career.paintHexes());
   for (const g of GUNS) vm.setMk(g.id, 0);
   run = { kind, spec, kills: 0, earned: 0, time: 0, wave: 0, waveLeft: 0, stompAt: -9, thrownAt: -9, god: kind === 'stress', simMs: 0, air: 0, golds: 0, poisoned: 0, goldT: GOLD.every[1], kingN: 0, kingsSlain: 0, heat: 1, bossUp: false, kingRound: 0, cardsDue: 0, cleared: 0, baitKills: 0, samples: 0, winds: 0, crates: 0, gatesOpened: 0, powers: 0, rebuilt: {}, rebuilds: 0, perksDrunk: 0, bench: null };
+  // Blind rat-cap test (open the page with ?captest): each Survival run secretly allows 300, 600 or 1,000 rats alive at
+  // once, and the results show only its letter (A, B, C), so testers can say which felt best without knowing.
+  if (CAPTEST && kind === 'survival') { const k = Math.floor(Math.random() * 3); run.spec = { ...spec, cap: [300, 600, 1000][k] }; run.capCode = 'ABC'[k]; }
   if (kind === 'survival') career.begin();
   if (kind === 'stress') for (let k = 0; k < 1000; k++) spawnFar(HUNT);
   waves.reset(run); surges.reset();
@@ -9451,54 +9783,23 @@ function startRun(kind) {
 }
 
 // Survival only ends one way: overrun. (The stress test can't kill you.)
-// Death, in real time: you drop to the street, then a cut to a crane shot rising over your body as the rats pile
-// on; letterbox and a title, then black and the results. Any click or key skips once DIE.skip has passed.
-const DIE = { fall: 0.6, hold: 0.45, crane: 3.4, fade: 0.8, skip: 1.5 };
-const dieEnd = DIE.fall + DIE.hold + DIE.crane;
-let dieT = 0, dieYaw = 0;
-const dieAt = new THREE.Vector3();
+const deathCam = new DeathCam(camera, player, sfx);
+const horde = new HordeVoice(sfx);
 function startDying() {
-  mode = 'dying'; dieT = 0; dieYaw = view.yaw; view.aiming = false;
-  onyou.clear();
-  sfx.play('grunt', { vol: 0.9, rate: 0.8 }); sfx.play('thud', { vol: 0.9, rate: 0.7, delay: DIE.fall });
-  $('dSub').textContent = `ROUND ${run.wave} · ${run.kills} RATS`;
-  const d = $('death'); d.className = '';
-  setTimeout(() => d.classList.add('on'), 30);
+  mode = 'dying'; view.aiming = false; onyou.clear();
+  deathCam.start(view.yaw, run);
 }
-function skipDeath() { if (mode === 'dying' && dieT > DIE.skip && dieT < dieEnd) dieT = dieEnd; }
-addEventListener('pointerdown', skipDeath); addEventListener('keydown', skipDeath);
 function dying(dt, time) {
-  dieT += dt;
   rats.update(dt, world, player, time);
   if (king && king.active) king.update(dt, world, player, time);
-  const p = player.pos, fwdX = -Math.sin(dieYaw), fwdZ = -Math.cos(dieYaw), r = player.rig.root, d = $('death');
-  const fall = Math.min(1, dieT / DIE.fall), f = fall * fall;
-  // You go over backwards: the body tips about its feet, the eye follows the head down.
-  r.rotation.order = 'YXZ'; r.rotation.x = f * Math.PI / 2; r.position.y = p.y + 0.5 * f;
-  const cut = dieT > DIE.fall + DIE.hold;
-  showSelf = cut;
-  if (!cut) {
-    const a = f * Math.PI / 2, back = 4.3 * Math.sin(a);
-    camera.position.set(p.x - fwdX * back, p.y + 0.7 + 3.8 * Math.cos(a), p.z - fwdZ * back);
-    camera.rotation.set(f * 1.25, dieYaw, f * 0.5, 'YXZ');
-  } else {
-    // Crane: from just over the body up and back, turning a little, always looking at its chest.
-    const k = Math.min(1, (dieT - DIE.fall - DIE.hold) / DIE.crane), e = 1 - (1 - k) ** 3;
-    dieAt.set(p.x - fwdX * 2, p.y + 0.6, p.z - fwdZ * 2);
-    const ang = dieYaw + 0.5 + 0.6 * e, dist = 2.2 + 4.5 * e;
-    camera.position.set(dieAt.x + Math.sin(ang) * dist, dieAt.y + 2.4 + 13 * e, dieAt.z + Math.cos(ang) * dist);
-    camera.lookAt(dieAt);
-    if (!d.classList.contains('title')) d.classList.add('title', 'skip');
-  }
-  if (dieT > DIE.skip && !d.classList.contains('skip')) d.classList.add('skip');
-  if (dieT >= dieEnd && !d.classList.contains('out')) d.classList.add('out');
-  if (dieT >= dieEnd + DIE.fade) endRun();
+  const done = deathCam.update(dt);
+  showSelf = deathCam.self;
+  if (done) endRun();
 }
 
 function endRun() {
   if (mode !== 'play' && mode !== 'dying') return;
-  $('death').className = 'hidden'; showSelf = false;
-  const r = player.rig.root; r.rotation.x = 0;
+  deathCam.stop(); showSelf = false;
   mode = 'result';
   onyou.clear();
   input.unlockMouse();
@@ -9512,7 +9813,7 @@ function endRun() {
   const car = run.kind === 'survival' ? career.finish(run) : null;
   persist();
   hud.results(run, streak.best, record, save.bestStreak || 0, car);
-  $('rCards').innerHTML = heldHTML(deck);
+  $('rCards').innerHTML = heldHTML(deck) + (run.capCode ? `<div class="capcode">Test ${run.capCode}</div>` : '');
   $('result').classList.remove('hidden');
 }
 
@@ -9689,9 +9990,8 @@ function sounds(dt) {
   sfx.update(dt, player.hp / player.maxHp);
   if ((hordeT -= dt) > 0) return;
   hordeT = 0.1;
-  let near = 0, moving = 0;
-  rats.forEachNear(world, player.pos.x, player.pos.z, 10, (i) => { near++; if (rats.vx[i] * rats.vx[i] + rats.vz[i] * rats.vz[i] > 4) moving++; });
-  sfx.horde(near, moving, rats.n);
+  horde.update(0.1, rats, world, player.pos, view.yaw, sfx.waveOn);
+  const near = horde.near;
   // How overwhelmed you are, for the music: rats on you, health draining, a wave bearing down, little health left.
   const hp = player.hp / player.maxHp;
   hurtRate += (Math.max(0, lastHp - hp) / 0.1 - hurtRate) * 0.25; lastHp = hp;
@@ -9737,7 +10037,7 @@ function stomp() {
 
 // Boot kick: punts the rats in front of your feet down the street; big rats and Biters take a hit and are knocked
 // back; the rest close by flinch away.
-let kickCd = 0;
+let kickCd = 0, graceBite = 0, graceCd = 0;
 function kick() {
   if (mode !== 'play' || kickCd > 0 || run.drinking) return;
   kickCd = BOOT.cool; vm.kick(); sfx.kick();
@@ -9755,6 +10055,7 @@ function kick() {
       if (rats.state[i] === HUNT || rats.state[i] === FLEE) { rats.timer[i] = rats.state[i] === FLEE ? Math.max(rats.timer[i], 0.6) : 0.6; rats.state[i] = FLEE; }
     } else if (d < BOOT.flinch && rats.state[i] === HUNT && !rats.kind[i]) { rats.state[i] = FLEE; rats.timer[i] = 0.35; }
   });
+  n += payoffs.hitTray(p.x + fx_ * 1.6, p.y, p.z + fz_ * 1.6, 1.6);
   if (!n) return;
   sfx.kickHit(n); reticle.hit(); view.shake = Math.max(view.shake, 0.25);
   fx.burst(p.x + fx_ * 1.8, p.y + 0.3, p.z + fz_ * 1.8, 10, 0.45, 0.4, 0.35, 5, 20);
@@ -9775,7 +10076,7 @@ function rout(x, z) {
     if (rats.dead[i] || rats.kind[i] || rats.gold[i] || rats.state[i] !== HUNT || Math.hypot(rats.x[i] - p.x, rats.z[i] - p.z) > ROUT.range) return;
     rats.state[i] = FLEE; rats.timer[i] = ROUT.flee * (0.7 + Math.random() * 0.6); rats.lunge[i] = 0; n++; sx += rats.x[i]; sz += rats.z[i];
   });
-  if (n) { sfx.rout(sx / n, sz / n); run.routs = (run.routs || 0) + 1; }
+  if (n) { sfx.rout(sx / n, sz / n); horde.hush(); run.routs = (run.routs || 0) + 1; }
 }
 
 // Exterminator spray: a gas cloud where you aim that rats won't enter.
@@ -9990,8 +10291,14 @@ function play(dt, time) {
   onyou.update(dt, rats, view, biter);
   if (rats.golds.length && Math.random() < dt * 8) { const g = rats.golds[0]; fx.burst(rats.x[g], rats.y[g] + 0.6, rats.z[g], 2, 1, 0.85, 0.25, 2, -3); }
 
+  // A sudden pile of bites (a tenth of your health in about a second) makes the biters flinch back a moment.
+  // On a phone, a crowd holding your feet gets the boot on its own.
+  graceBite *= Math.exp(-dt / 0.8); graceCd -= dt;
+  if (graceBite > player.maxHp * 0.1 && graceCd <= 0) { rats.flinch(world, player.pos.x, player.pos.z, RAT.biteRange + 0.6, 0.4); graceCd = 3; graceBite = 0; sfx.play('grunt', { vol: 0.5, rate: 1.1 }); }
+  if (touch && rats.crowd >= 8 && rats.biters >= 3 && kickCd <= 0) kick();
   if ((rats.biters > 0 || biter.dps > 0) && !run.god) {
-    player.hp -= (rats.biters * RAT.biteDps * perks.bite * (run.kind === 'survival' ? 1 + SURGE.survival.biteUp * (run.wave - 1) : 1) + biter.dps) * dt;
+    const bite = (rats.biters * RAT.biteDps * perks.bite * (run.kind === 'survival' ? 1 + SURGE.survival.biteUp * (run.wave - 1) : 1) + biter.dps) * dt;
+    player.hp -= bite; graceBite += bite;
     player.lastHurt = time;
     sfx.bitten(rats.biters);
   } else if (time - player.lastHurt > 3) {
@@ -10114,7 +10421,7 @@ requestAnimationFrame(frame);
 sfx.prepare();
 
 // Test hook: `testInput` is the live input (the bot sets lmb, keys and noLock), and tick steps a throttled tab by hand.
-window.__game = { get warming() { return warming; }, RAT, ROUT, BOOT, kick, get kickCd() { return kickCd; }, surges, get seals() { return seals; }, get sealing() { return sealT; }, rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar, gates, interact, crate, career, endRun, stations, perks, buyPerk, rebuildGun,
+window.__game = { get warming() { return warming; }, payoffs, horde, deathCam, RAT, ROUT, BOOT, kick, get kickCd() { return kickCd; }, surges, get seals() { return seals; }, get sealing() { return sealT; }, rats, player, camera, renderer, scene, fx, gfx, tick, testInput: input, aim: aimer.point, get world() { return world; }, get run() { return run; }, startRun, get mode() { return mode; }, save, view, vm, waves, gas, poison, arsenal, shop, sfx, music, deploySpray, deployPoison, openShop, closeShop, get king() { return king; }, summonKing, biter, onyou, deck, cardView, cp, fireUlt, useAltar, gates, interact, crate, career, endRun, stations, perks, buyPerk, rebuildGun,
   RAT, SURGE, KING, GUNS, GUN_UPS, GEAR_UPS, POWER, powers, pickCard: (i) => { if (cardView.isOpen) { cardView.armAt = 0; cardView.pick(i); } } };
 
 </script>
